@@ -387,7 +387,7 @@ function telaBloqueio(){
 async function sair(){await sb.auth.signOut();S.user=S.empresa=null;S.cart=[];S.view='painel';telaLogin()}
 
 // ============ APP ============
-const MENU=[['painel','📊','Painel'],['pdv','🛒','Vender (PDV)'],['nfe','📄','Nota fiscal (NF-e)',1],['os','🦷','Ordens de Serviço'],['produtos','📦','Produtos',1],['precificacao','🧮','Precificação',1],['entrada','⬇️','Entradas',1],['saida','⬆️','Saídas',1],['estoque','🗂️','Estoque'],['estoquemes','📋','Relatório de estoque'],['etiquetas','🏷️','Etiquetas'],['clientes','👤','Clientes'],['fornecedores','🚚','Fornecedores',1],['financeiro','🏦','Financeiro',1],['historico','🧾','Histórico'],['servexec','📑','Serviços executados',1],['fechamento','🗓️','Fechamento do mês',1],['movimento','📊','Movimento mensal',1],['equipe','👥','Equipe',1],['manual','📘','Manual'],['conta','💳','Minha conta']];
+const MENU=[['painel','📊','Painel'],['pdv','🛒','Vender (PDV)'],['nfe','📄','Nota fiscal (NF-e)',1],['os','🦷','Ordens de Serviço'],['produtos','📦','Produtos',1],['precificacao','🧮','Precificação',1],['entrada','⬇️','Entradas',1],['saida','⬆️','Saídas',1],['estoque','🗂️','Estoque'],['estoquemes','📋','Balanço de estoque'],['etiquetas','🏷️','Etiquetas'],['clientes','👤','Clientes'],['fornecedores','🚚','Fornecedores',1],['financeiro','🏦','Financeiro',1],['historico','🧾','Histórico'],['servexec','📑','Serviços executados',1],['fechamento','🗓️','Fechamento do mês',1],['movimento','📊','Movimento mensal',1],['equipe','👥','Equipe',1],['manual','📘','Manual'],['conta','💳','Minha conta']];
 function montarApp(){
   const itens=S.empresa&&ativa(S.empresa)?MENU.filter(m=>(!m[3]||dono())&&(m[0]!=='os'||S.empresa.os_ativo)).map(m=>m[0]==='financeiro'&&!MULTI()?['financeiro','💵','Caixa',1]:m):[];
   if(S.admin)itens.push(['admin','🛡️','Admin (clientes)'+(S.avisosN?' 🔔'+S.avisosN:'')]);
@@ -844,7 +844,7 @@ VIEWS.estoque=()=>{
   const PE=S.produtos.filter(p=>!servico(p));
   const l=PE.filter(p=>!S.bEst||casaBusca(p,S.bEst)).filter(p=>!S.fEst||(S.fEst==='baixo'?repor(p):p.estoque<=0)).sort((a,b)=>S.fEst?a.estoque-b.estoque:0);const nRep=PE.filter(repor).length;
   const tc=PE.reduce((s,p)=>s+Math.max(p.estoque,0)*p.custo,0),tv=PE.reduce((s,p)=>s+Math.max(p.estoque,0)*p.preco,0);
-  return `<div class="row"><div><h1>Estoque</h1><p class="sub">Posição atual de cada produto${dono()?', valor investido e potencial de venda':''}.</p></div><span class="sp"></span><button class="btn" onclick="go('estoquemes')">📋 Relatório mensal</button></div>
+  return `<div class="row"><div><h1>Estoque</h1><p class="sub">Posição atual de cada produto${dono()?', valor investido e potencial de venda':''}.</p></div><span class="sp"></span><button class="btn" onclick="go('estoquemes')">📋 Balanço de estoque</button></div>
   ${dono()?`<div class="grid k4"><div class="card kpi"><div class="l">Itens em estoque</div><div class="v">${N(PE.reduce((s,p)=>s+Math.max(p.estoque,0),0))}</div></div><div class="card kpi"><div class="l">Valor de custo</div><div class="v">${R(tc)}</div></div><div class="card kpi"><div class="l">Valor de venda</div><div class="v">${R(tv)}</div></div><div class="card kpi"><div class="l">Lucro potencial</div><div class="v" style="color:var(--ok)">${R(tv-tc)}</div></div></div>`:''}
   ${dono()?`<label class="card" style="margin-top:16px;display:flex;gap:12px;align-items:center;cursor:pointer"><input type="checkbox" style="width:20px;height:20px" ${semEst()?'checked':''} onchange="defSemEst(this.checked)"><span><b>Permitir vender sem estoque</b><br><small style="color:var(--muted)">Quando o produto está zerado no sistema mas existe na prateleira, a venda é feita e o estoque fica negativo (em vermelho) até você lançar a entrada.</small></span></label>`:''}
   <div class="card tw" style="margin-top:16px"><h3>Posição por produto <select style="width:auto" onchange="S.fEst=this.value;render()"><option value="">Todos</option><option value="baixo" ${S.fEst==='baixo'?'selected':''}>🔴 Repor (${nRep})</option><option value="zero" ${S.fEst==='zero'?'selected':''}>Zerados</option></select></h3>
@@ -855,7 +855,26 @@ VIEWS.estoque=()=>{
 // ---- Relatório mensal de estoque: itens e quantidades (inicial, entradas, saídas, final)
 async function movsDesde(E,de){const out=[];for(let i=0;;i+=1000){const l=await q(sb.from('movimentos').select('produto_id,tipo,qtd,data').eq('empresa_id',E).gte('data',iniDia(de)).order('data').range(i,i+999));out.push(...l);if(l.length<1000)break}return out}
 VIEWS.estoquemes=async()=>{
-  if(!S.em)S.em={mes:today().slice(0,7),so:false};
+  if(!S.em)S.em={mes:today().slice(0,7),so:false,modo:'bal',zero:false,val:false};
+  const abas=`<div class="row" style="gap:8px;margin-bottom:12px"><button class="btn ${S.em.modo!=='mes'?'p':''}" onclick="S.em.modo='bal';render()">📦 Balanço (tudo o que tenho hoje)</button><button class="btn ${S.em.modo==='mes'?'p':''}" onclick="S.em.modo='mes';render()">📅 Movimento do mês</button></div>`;
+  if(S.em.modo!=='mes'){
+    const vv=S.em.val&&dono(),dtH=new Date().toLocaleDateString('pt-BR');
+    const ls=S.produtos.filter(p=>!servico(p)&&(S.em.zero||(+p.estoque||0)>0)).sort((a,b)=>a.nome.localeCompare(b.nome,'pt-BR'));
+    const tq=ls.reduce((s,p)=>s+(+p.estoque||0),0),tv=ls.reduce((s,p)=>s+Math.max(+p.estoque||0,0)*(+p.custo||0),0);
+    const doc=`<div class="rsdoc">
+      <div class="rs-h"><div><div class="rs-emp">${esc(S.empresa.nome)}</div></div><div class="rs-tit">Balanço de Estoque<div class="rs-sub">Posição em ${dtH}</div></div></div>
+      <table class="rs-t"><thead><tr><th>Item</th><th>Código</th><th class="n">Quantidade</th><th>Un.</th>${vv?'<th class="n">Custo unit.</th><th class="n">Valor total</th>':''}</tr></thead><tbody>
+      ${ls.map(p=>`<tr><td>${esc(p.nome)}</td><td>${esc(p.codigo||'')}</td><td class="n"><b>${(+p.estoque||0)<0?`<span style="color:#c00">${N(p.estoque)}</span>`:N(p.estoque)}</b></td><td>${esc(p.unidade||'')}</td>${vv?`<td class="n">${R(p.custo)}</td><td class="n">${R(Math.max(+p.estoque||0,0)*(+p.custo||0))}</td>`:''}</tr>`).join('')||`<tr><td colspan="${vv?6:4}" style="text-align:center;padding:12px">Nenhum item em estoque</td></tr>`}
+      <tr><td colspan="2"><b>Total: ${ls.length} itens</b></td><td class="n"><b>${N(tq)}</b></td><td></td>${vv?`<td></td><td class="n"><b>${R(tv)}</b></td>`:''}</tr></tbody></table>
+      <div class="rs-rod">* Quantidades atuais registradas no sistema · Emitido em ${dtH}</div></div>`;
+    S._emDoc={doc,titulo:'Balanco de estoque '+today()+' - '+S.empresa.nome};
+    return `<div class="row"><div><h1>📋 Balanço de estoque</h1><p class="sub">Relatório geral de tudo o que você tem em estoque hoje: itens e quantidades. Pronto para imprimir ou salvar em PDF.</p></div><span class="sp"></span><button class="btn p" onclick="imprimirDoc(S._emDoc.doc,S._emDoc.titulo)">🖨️ Imprimir / PDF</button></div>
+    ${abas}<div class="card"><div class="f">
+      <div><label>Mostrar</label><select onchange="S.em.zero=this.value==='1';render()"><option value="0">Só itens com estoque</option><option value="1" ${S.em.zero?'selected':''}>Todos os itens (inclusive zerados)</option></select></div>
+      ${dono()?`<div><label>Valores</label><select onchange="S.em.val=this.value==='1';render()"><option value="0">Só quantidades</option><option value="1" ${S.em.val?'selected':''}>Quantidades e valores (custo)</option></select></div>`:''}
+    </div></div>
+    <div class="card" style="margin-top:16px;background:#fff;overflow:auto">${doc}</div>`;
+  }
   const [de,ate]=mesBounds(S.em.mes),fim=fimDia(ate),E=S.empresa.id;
   const ms=await movsDesde(E,de),g={};
   const r=id=>g[id]||(g[id]={ent:0,sai:0,dep:0});
@@ -872,8 +891,8 @@ VIEWS.estoquemes=async()=>{
     <tr><td colspan="2"><b>Total (${ls.length} itens)</b></td><td class="n"><b>${N(T('ini'))}</b></td><td class="n"><b>${N(T('ent'))}</b></td><td class="n"><b>${N(T('sai'))}</b></td><td class="n"><b>${N(T('fim'))}</b></td></tr></tbody></table>
     <div class="rs-rod">* Saídas incluem vendas/serviços e saídas manuais · Estoque final = posição no último dia do mês · Emitido em ${new Date().toLocaleDateString('pt-BR')}</div></div>`;
   S._emDoc={doc,titulo:'Relatorio de estoque '+S.em.mes+' - '+S.empresa.nome};
-  return `<div class="row"><div><h1>📋 Relatório de estoque</h1><p class="sub">Itens e quantidades do mês: estoque inicial, entradas, saídas e estoque final. Pronto para imprimir ou salvar em PDF.</p></div><span class="sp"></span><button class="btn p" onclick="imprimirDoc(S._emDoc.doc,S._emDoc.titulo)">🖨️ Imprimir / PDF</button></div>
-  <div class="card"><div class="f">
+  return `<div class="row"><div><h1>📋 Balanço de estoque</h1><p class="sub">Movimento do mês: estoque inicial, entradas, saídas e estoque final de cada item.</p></div><span class="sp"></span><button class="btn p" onclick="imprimirDoc(S._emDoc.doc,S._emDoc.titulo)">🖨️ Imprimir / PDF</button></div>
+  ${abas}<div class="card"><div class="f">
     <div><label>Mês</label><input type="month" value="${S.em.mes}" onchange="if(this.value){S.em.mes=this.value;render()}"></div>
     <div><label>Mostrar</label><select onchange="S.em.so=this.value==='1';render()"><option value="0">Todos os itens</option><option value="1" ${S.em.so?'selected':''}>Só itens que tiveram movimento no mês</option></select></div>
     <div style="align-self:end"><button class="btn" style="width:100%" onclick="S.em.mes=mesShift(S.em.mes,-1);render()">◀ Mês anterior</button></div>
