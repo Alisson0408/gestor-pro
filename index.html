@@ -744,7 +744,7 @@ function lerNFe(txt){
   const inf=x.getElementsByTagName('infNFe')[0];
   if(!inf)throw new Error('Este XML não é de uma NF-e (nota de produto). Notas de serviço (NFS-e) não dão entrada no estoque.');
   const ide=tag(inf,'ide'),emit=tag(inf,'emit'),en=tag(emit,'enderEmit'),tot=tag(inf,'ICMSTot');
-  const itens=[...inf.getElementsByTagName('det')].map(d=>{const p=tag(d,'prod'),sl=separaLote(g(p,'xProd'));return {codigo:g(p,'cProd'),nome:sl.nome,loteNome:sl.lote,unidade:UNID_NFE(g(p,'uCom')),uCom:g(p,'uCom'),qtd:+g(p,'qCom')||0,custo:+g(p,'vUnCom')||0,total:+g(p,'vProd')||0,lote:g(tag(d,'rastro'),'nLote')}}).map(i=>({...i,lote:i.lote||i.loteNome})).filter(i=>i.qtd>0);
+  const itens=[...inf.getElementsByTagName('det')].map(d=>{const p=tag(d,'prod'),sl=separaLote(g(p,'xProd')),ean=soDig(g(p,'cEAN'));return {codigo:g(p,'cProd'),ean:ean.length>=8?ean:'',nome:sl.nome,loteNome:sl.lote,unidade:UNID_NFE(g(p,'uCom')),uCom:g(p,'uCom'),qtd:+g(p,'qCom')||0,custo:+g(p,'vUnCom')||0,total:+g(p,'vProd')||0,lote:g(tag(d,'rastro'),'nLote')}}).map(i=>({...i,lote:i.lote||i.loteNome})).filter(i=>i.qtd>0);
   if(!itens.length)throw new Error('A nota não tem itens com quantidade');
   const dups=[...inf.getElementsByTagName('dup')].map(d=>({n:g(d,'nDup'),venc:g(d,'dVenc'),valor:+g(d,'vDup')||0})).filter(d=>d.venc&&d.valor>0);
   const vProd=+g(tot,'vProd')||itens.reduce((s,i)=>s+i.total,0);
@@ -758,10 +758,18 @@ const vincKey=()=>'gp_vinc_'+(S.empresa&&S.empresa.id);
 const vincLer=()=>{try{return JSON.parse(localStorage.getItem(vincKey())||'{}')}catch(e){return {}}};
 const vincGravar=m=>{try{localStorage.setItem(vincKey(),JSON.stringify(m))}catch(e){}};
 const vincChave=(doc,it)=>soDig(doc)+'|'+normTxt(it.codigo||it.nome);
-function acharProdNFe(it,doc){
-  const ps=S.produtos.filter(p=>!servico(p)),c=normTxt(it.codigo),n=normTxt(it.nome);
-  const vid=vincLer()[vincChave(doc,it)],vp=vid&&ps.find(p=>p.id===vid);
-  return vp||(c&&ps.find(p=>normTxt(p.codigo)===c))||ps.find(p=>normTxt(p.nome)===n)||null;
+// Vínculos gravados no banco (valem em qualquer computador/celular): obs da entrada "… · cód. forn. X" → {X: produto_id}
+const TAG_CF=' · cód. forn. ';
+async function vinculosNFe(fornId){
+  const mem={};if(!fornId)return mem;
+  try{const ms=await q(sb.from('movimentos').select('produto_id,obs').eq('empresa_id',S.empresa.id).eq('tipo','entrada').eq('fornecedor_id',fornId).ilike('obs','%cód. forn.%').order('data',{ascending:false}).limit(2000));
+    for(const m of ms){const r=/cód\. forn\. (.+?)(?: · |$)/.exec(m.obs||'');const k=r&&normTxt(r[1]);if(k&&!(k in mem))mem[k]=m.produto_id}}catch(e){}
+  return mem;
+}
+function acharProdNFe(it,doc,mem){
+  const ps=S.produtos.filter(p=>!servico(p)),c=normTxt(it.codigo),n=normTxt(it.nome),id=x=>x&&ps.find(p=>p.id===x);
+  const vp=id(vincLer()[vincChave(doc,it)])||(c&&mem&&id(mem[c]));
+  return vp||(c&&ps.find(p=>normTxt(p.codigo)===c))||(it.ean&&ps.find(p=>soDig(p.codigo)===it.ean))||ps.find(p=>normTxt(p.nome)===n)||null;
 }
 function nfeStatus(sel){const td=sel.closest('tr').querySelector('.nfst');if(td)td.innerHTML=nfeTag(sel.value);
   const v=[...document.querySelectorAll('#fnfe select[name^=m]')].map(s=>s.value),nv=v.filter(x=>x==='__novo').length;
@@ -776,7 +784,8 @@ async function abrirXML(inp){
     const r=await checaNF({numero:nf.numero,chave:nf.chave,fornId:nf.fornId,fornNome:nf.forn.nome});
     if(r.b.length)return dupModal(r,'Esta nota já foi lançada');
     nf.avisos=r.a;
-    nf.itens.forEach(it=>{const p=acharProdNFe(it,nf.forn.documento);it.prod=p?p.id:'__novo'});
+    const mem=await vinculosNFe(nf.fornId);
+    nf.itens.forEach(it=>{const p=acharProdNFe(it,nf.forn.documento,mem);it.prod=p?p.id:'__novo'});
     S._nfe=nf;telaNFe();
   }catch(e){erro(e)}
 }
@@ -814,7 +823,7 @@ function gravarNFe(form){const nf=S._nfe,f=Object.fromEntries(new FormData(form)
     else if(pid==='__novo'){pid=(await q(sb.from('produtos').insert({codigo:it.codigo||null,nome:it.nome.slice(0,120),descricao:null,categoria:'Material',unidade:it.unidade,custo,preco:0,minimo:0,empresa_id:eid}).select().single())).id;criados[ck]=pid;novos++}
     else{const pr=P(pid);if(pr&&!pr.codigo&&it.codigo){try{await q(sb.from('produtos').update({codigo:it.codigo}).eq('id',pid))}catch(e){}}}
     vinc[vincChave(nf.forn.documento,it)]=pid;
-    await rpc('registrar_entrada',{p_produto:pid,p_qtd:it.qtd,p_custo:custo,p_obs:obs+(it.lote?' · lote '+it.lote:''),p_fornecedor:fid,p_pagamento:'nenhum',p_conta:null,p_vencimento:null});
+    await rpc('registrar_entrada',{p_produto:pid,p_qtd:it.qtd,p_custo:custo,p_obs:obs+(it.lote?' · lote '+it.lote:'')+(it.codigo?TAG_CF+it.codigo:''),p_fornecedor:fid,p_pagamento:'nenhum',p_conta:null,p_vencimento:null});
   }
   const desc=`NF-e ${nf.numero} — ${nf.forn.nome}`.slice(0,140),base={categoria:'Compra de mercadoria',fornecedor_id:fid,cliente_id:null,tipo:'pagar',empresa_id:eid};
   if(f.pg==='pago')await q(sb.from('lancamentos').insert({...base,descricao:desc,valor:nf.vNF,vencimento:today(),pago:true,data_pagamento:today(),conta_id:f.cta}));
