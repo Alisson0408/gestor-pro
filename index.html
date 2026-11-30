@@ -1602,9 +1602,39 @@ function viewCad(tab){
 }
 VIEWS.clientes=()=>viewCad('clientes');
 VIEWS.fornecedores=()=>viewCad('fornecedores');
+// ---- Busca de CNPJ (Receita) para preencher o cadastro: BrasilAPI → CNPJ.ws → Minha Receita
+function cnpjOk(c){if(!/^\d{14}$/.test(c)||/^(\d)\1+$/.test(c))return false;const dv=n=>{let s=0,p=n-7;for(let i=0;i<n;i++){s+=+c[i]*p--;if(p<2)p=9}const r=s%11;return r<2?0:11-r};return dv(12)===+c[12]&&dv(13)===+c[13]}
+async function dadosCNPJ(c){
+  const get=async u=>{const ct=new AbortController(),t=setTimeout(()=>ct.abort(),9000);try{const r=await fetch(u,{signal:ct.signal});if(r.status===404)throw Object.assign(new Error('nao'),{nao:1});if(!r.ok)throw new Error('http '+r.status);return await r.json()}finally{clearTimeout(t)}};
+  const tel=(d,n)=>{const x=soDig(d).slice(-2)+soDig(n);if(x.length<10)return '';const dd=x.slice(0,2),r=x.slice(2);return `(${dd}) ${r.slice(0,r.length-4)}-${r.slice(-4)}`};
+  const end=a=>[[a.lg,a.nu].filter(Boolean).join(', '),a.co,a.ba,[a.ci,a.uf].filter(Boolean).join('/'),a.cep?'CEP '+String(a.cep).replace(/\D/g,'').replace(/(\d{5})(\d{3})/,'$1-$2'):''].filter(x=>x&&String(x).trim()).join(' - ');
+  const fontes=[
+    async()=>{const d=await get('https://brasilapi.com.br/api/cnpj/v1/'+c);return {razao:d.razao_social,fantasia:d.nome_fantasia,tel:[soDig(d.ddd_telefone_1),soDig(d.ddd_telefone_2)].filter(x=>x.length>=10).map(x=>tel('',x)).join(' / '),email:d.email,end:end({lg:[d.descricao_tipo_de_logradouro,d.logradouro].filter(Boolean).join(' '),nu:d.numero,co:d.complemento,ba:d.bairro,ci:d.municipio,uf:d.uf,cep:d.cep}),sit:d.descricao_situacao_cadastral,socio:(d.qsa||[])[0]?.nome_socio}},
+    async()=>{const d=await get('https://publica.cnpj.ws/cnpj/'+c),e=d.estabelecimento||{};return {razao:d.razao_social,fantasia:e.nome_fantasia,tel:[tel(e.ddd1,e.telefone1),tel(e.ddd2,e.telefone2)].filter(Boolean).join(' / '),email:e.email,end:end({lg:[e.tipo_logradouro,e.logradouro].filter(Boolean).join(' '),nu:e.numero,co:e.complemento,ba:e.bairro,ci:e.cidade&&e.cidade.nome,uf:e.estado&&e.estado.sigla,cep:e.cep}),sit:e.situacao_cadastral,socio:(d.socios||[])[0]?.nome}},
+    async()=>{const d=await get('https://minhareceita.org/'+c);return {razao:d.razao_social,fantasia:d.nome_fantasia,tel:[soDig(d.ddd_telefone_1),soDig(d.ddd_telefone_2)].filter(x=>x.length>=10).map(x=>tel('',x)).join(' / '),email:d.email,end:end({lg:[d.descricao_tipo_de_logradouro,d.logradouro].filter(Boolean).join(' '),nu:d.numero,co:d.complemento,ba:d.bairro,ci:d.municipio,uf:d.uf,cep:d.cep}),sit:d.descricao_situacao_cadastral,socio:(d.qsa||[])[0]?.nome_socio}}
+  ];
+  let nao=0;for(const f of fontes){try{const r=await f();if(r&&r.razao)return r}catch(e){if(e.nao)nao++}}
+  throw new Error(nao>=2?'CNPJ não encontrado na Receita':'Não foi possível consultar agora. Tente de novo em instantes.');
+}
+async function buscarCNPJ(){
+  const fm=$('#fc');if(!fm)return;const el=fm.querySelector('[name=documento]'),b=$('#bcnpj'),c=soDig(el.value);
+  if(c.length===11)return toast('A busca automática funciona só com CNPJ (14 números). Para CPF, preencha os dados à mão.',1);
+  if(!cnpjOk(c))return toast('CNPJ inválido. Confira os 14 números.',1);
+  el.value=c.replace(/(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})/,'$1.$2.$3/$4-$5');
+  const t0=b.textContent;b.disabled=true;b.textContent='⏳';
+  try{
+    const d=await dadosCNPJ(c),cap=v=>String(v||'').trim(),put=(k,v)=>{const i=fm.querySelector('[name='+k+']');v=cap(v);if(i&&v){i.value=v;i.dispatchEvent(new Event('change'))}};
+    const fan=cap(d.fantasia),raz=cap(d.razao);
+    put('nome',fan&&fan!=='********'?fan:raz);put('telefone',d.tel);put('email',(d.email||'').toLowerCase());put('endereco',d.end);
+    const ct=fm.querySelector('[name=contato]');if(ct&&!ct.value)put('contato',d.socio);
+    const ob=fm.querySelector('[name=obs]');if(ob){const ex='Razão social: '+raz;if(raz&&!ob.value.includes(ex))ob.value=[ob.value.trim(),ex].filter(Boolean).join(' · ')}
+    const sit=cap(d.sit).toUpperCase();
+    toast(sit&&sit!=='ATIVA'?`⚠️ Dados preenchidos, mas este CNPJ está com situação ${sit} na Receita.`:'✅ Dados do CNPJ preenchidos. Confira e clique em Salvar.',sit&&sit!=='ATIVA'?1:0);
+  }catch(e){toast(e.message,1)}finally{b.disabled=false;b.textContent=t0}
+}
 function formCad(tab,id,rapido){
   const c=CAD[tab],x=id?S[tab].find(y=>y.id===id):{};
-  modal(`<h3>${id?'Editar':'Novo'} ${c.um}</h3><form id="fc" class="f" style="grid-template-columns:1fr 1fr">${c.campos.map(([k,l,w])=>`<div ${w?'style="grid-column:span 2"':''}><label>${l}</label><input name="${k}" value="${esc(x[k]||'')}" ${k==='nome'?'required':''} ${k==='email'?'type="email"':''}></div>`).join('')}
+  modal(`<h3>${id?'Editar':'Novo'} ${c.um}</h3><form id="fc" class="f" style="grid-template-columns:1fr 1fr">${c.campos.map(([k,l,w])=>`<div ${w?'style="grid-column:span 2"':''}><label>${l}</label>${k==='documento'?`<div style="display:flex;gap:6px"><input name="${k}" value="${esc(x[k]||'')}" placeholder="Digite o CNPJ e clique na lupa" style="flex:1;min-width:0" onkeydown="if(event.key==='Enter'){event.preventDefault();buscarCNPJ()}"><button type="button" class="btn" id="bcnpj" title="Buscar dados do CNPJ na Receita" onclick="buscarCNPJ()" style="flex:none;padding:0 14px">🔎</button></div>`:`<input name="${k}" value="${esc(x[k]||'')}" ${k==='nome'?'required':''} ${k==='email'?'type="email"':''}>`}</div>`).join('')}
   ${tab==='clientes'&&(S.listas||[]).length?`<div style="grid-column:span 2"><label>Tabela de preço</label><select name="lista_preco"><option value="">Preço normal dos produtos</option>${S.listas.map(l=>`<option value="${l.numero}" ${+x.lista_preco===+l.numero?'selected':''}>${l.numero} - ${esc(l.nome)}</option>`).join('')}</select><div style="color:var(--muted);font-size:12px;margin-top:4px">Na ficha e no PDV, os serviços já vêm com o preço desta tabela.</div></div>`:''}
   <div class="row" style="grid-column:span 2">${id?`<button type="button" class="btn d" onclick="fechar();confirmar('Excluir este ${c.um}? O histórico é mantido.',()=>delCad('${tab}','${id}'))">Excluir</button>`:''}<span class="sp"></span><button type="button" class="btn" onclick="fechar()">Cancelar</button><button class="btn p" id="bc">Salvar</button></div></form>`);
   const avisar=()=>{const f=Object.fromEntries(new FormData($('#fc')));const r=checaCad(tab,f,id);const box=$('#fc .dupx');if(r.b.length||r.a.length)dupBox($('#fc'),r);else if(box)box.remove()};
