@@ -295,10 +295,9 @@ const caixaId=()=>((S.contas.find(c=>c.tipo==='caixa')||(MULTI()?S.contas[0]:nul
 const nomeConta=id=>(S.contas.find(c=>c.id===id)||{}).nome;
 const optsList=(l,sel,vazio)=>(vazio!==undefined?`<option value="">${vazio}</option>`:'')+l.map(x=>`<option value="${x.id}" ${x.id===sel?'selected':''}>${esc(x.nome)}</option>`).join('');
 const descPDV=bruto=>{const F=S.pdvF,v=Math.max(0,+String(F.desc||'').replace(',','.')||0);return Math.min(bruto,F.dtipo==='%'?Math.round(bruto*Math.min(v,100))/100:v)};
-const descHint=bruto=>{const d=descPDV(bruto);return !d||S.pdvF.dtipo==='%'?'':'= '+pctDesc(d,bruto)};
 // Desconto mostrado ao cliente sempre em porcentagem (pedido da Nádia): "20%"
 const pctDesc=(d,bruto)=>{d=+d||0;bruto=+bruto||0;return (bruto>0?(Math.round(d/bruto*1000)/10):0).toLocaleString('pt-BR',{maximumFractionDigits:1})+'%'};
-function descInfo(bruto){$('#tot').textContent=R(bruto-descPDV(bruto));const h=$('#deschint');if(h)h.textContent=descHint(bruto)}
+function descInfo(bruto){$('#tot').textContent=R(bruto-descPDV(bruto));}
 const normVenda=v=>({...v,total:+v.total,bruto:+v.bruto,desconto:+v.desconto,itens:(v.venda_itens||[]).map(i=>({...i,qtd:+i.qtd,preco:+i.preco,custo:+i.custo}))});
 
 // ============ TELAS FORA DO APP ============
@@ -486,7 +485,7 @@ VIEWS.pdv=()=>{if(ehLab()&&S.pdvF._lab!==S.empresa.id){S.pdvF.pg='Fiado';S.pdvF.
         <div style="grid-column:span 2"><label>Paciente <span style="font-weight:500">(opcional)</span></label><input id="pac" placeholder="Nome do paciente" value="${esc(S.pdvF.pac||'')}" oninput="S.pdvF.pac=this.value"></div>
         <div><label>Ficha / OS nº</label><input id="fic" placeholder="Ex.: 012826-1" value="${esc(S.pdvF.fic||'')}" oninput="S.pdvF.fic=this.value"></div>
         <div><label>Data de entrada</label><input id="ent" type="date" value="${S.pdvF.ent||''}" onchange="S.pdvF.ent=this.value"></div>
-        <div><label>Desconto <span id="deschint" style="color:var(--muted);font-weight:500">${descHint(bruto)}</span></label><div style="display:flex;gap:6px"><input id="desc" type="number" min="0" step="0.01" ${S.pdvF.dtipo==='%'?'max="100"':''} placeholder="0" value="${S.pdvF.desc||''}" oninput="S.pdvF.desc=this.value;descInfo(${bruto})" style="flex:1;min-width:0"><select id="dtipo" title="Desconto em reais ou em porcentagem" onchange="S.pdvF.dtipo=this.value;descInfo(${bruto})" style="width:72px;flex:none"><option value="R$" ${S.pdvF.dtipo!=='%'?'selected':''}>R$</option><option value="%" ${S.pdvF.dtipo==='%'?'selected':''}>%</option></select></div></div>
+        <div><label>Desconto</label><div style="display:flex;gap:6px"><input id="desc" type="number" min="0" step="0.01" ${S.pdvF.dtipo==='%'?'max="100"':''} placeholder="0" value="${S.pdvF.desc||''}" oninput="S.pdvF.desc=this.value;descInfo(${bruto})" style="flex:1;min-width:0"><select id="dtipo" title="Desconto em reais ou em porcentagem" onchange="S.pdvF.dtipo=this.value;descInfo(${bruto})" style="width:72px;flex:none"><option value="R$" ${S.pdvF.dtipo!=='%'?'selected':''}>R$</option><option value="%" ${S.pdvF.dtipo==='%'?'selected':''}>%</option></select></div></div>
         <div><label>Pagamento</label><select id="pg" onchange="S.pdvF.pg=this.value;render()">${(ehLab()?['Fiado','PIX','Dinheiro','Cartão de débito','Cartão de crédito','Boleto']:['PIX','Dinheiro','Cartão de débito','Cartão de crédito','Boleto','Fiado']).map(o=>`<option value="${o}" ${o===S.pdvF.pg?'selected':''}>${o==='Fiado'?(ehLab()?'📅 Mensal (fechamento do mês)':'Fiado / a prazo'):o}</option>`).join('')}</select>${S.pdvF.pg==='Fiado'&&ehLab()?'<div style="color:var(--muted);font-size:12px;margin-top:4px">O valor entra no relatório do mês do cliente. O pagamento é registrado no fechamento, em <b>Serviços executados › 💰 Receber</b>.</div>':''}</div>
         <div style="grid-column:span 2"><label>Cliente ${S.pdvF.pg==='Fiado'?'<b style="color:var(--warn)">(obrigatório no fiado)</b>':'(opcional)'}</label><div class="row" style="flex-wrap:nowrap"><select id="cli" onchange="S.pdvF.cli=this.value;pdvAplicarTabela()">${optsList(S.clientes,S.pdvF.cli,'Consumidor (sem cadastro)')}</select><button class="btn sm" title="Cadastrar cliente" onclick="formCad('clientes',null,true)">+ Novo</button></div></div>
         ${S.pdvF.pg==='Fiado'?`<div style="grid-column:span 2"><label>${ehLab()?'Vencimento (acerto)':'Vencimento do fiado'}</label><input type="date" id="venc" value="${S.pdvF.venc||vencPadrao()}" onchange="S.pdvF.venc=this.value"></div>`
@@ -1075,8 +1074,7 @@ function relServDoc(cid,emp){
     </tbody></table>
     ${pgLin.length?`<table class="rs-t" style="margin-top:10px;max-width:420px;margin-left:auto"><thead><tr><th>Pagamento recebido</th><th>Forma</th><th class="n">Valor</th></tr></thead><tbody>${pgLin.map(p=>`<tr><td class="nw">${dt(p.d)}</td><td>${esc(p.f)}</td><td class="n">${R(p.v)}</td></tr>`).join('')}</tbody></table>`:''}
     <div class="rs-tot">
-      <div><span>Total dos serviços listados:</span><b>${R(bruto)}</b></div>
-      ${desc?`<div><span>Descontos:</span><b>${pctDesc(desc,bruto)}</b></div><div><span>Total geral:</span><b>${R(total)}</b></div>`:''}
+      ${desc?`<div><span>Desconto:</span><b>${pctDesc(desc,bruto)}</b></div><div><span>Total:</span><b>${R(total)}</b></div>`:`<div><span>Total dos serviços listados:</span><b>${R(bruto)}</b></div>`}
       <div><span>Total de pagamentos no período:</span><b>${R(pago)}</b></div>
       <div class="rs-dif"><span>Total diferença:</span><b>${R(pago-total)}</b></div>
     </div>
