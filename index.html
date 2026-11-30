@@ -1074,7 +1074,7 @@ function relServDoc(cid,emp){
     </tbody></table>
     ${pgLin.length?`<table class="rs-t" style="margin-top:10px;max-width:420px;margin-left:auto"><thead><tr><th>Pagamento recebido</th><th>Forma</th><th class="n">Valor</th></tr></thead><tbody>${pgLin.map(p=>`<tr><td class="nw">${dt(p.d)}</td><td>${esc(p.f)}</td><td class="n">${R(p.v)}</td></tr>`).join('')}</tbody></table>`:''}
     <div class="rs-tot">
-      ${desc?`<div><span>Desconto:</span><b>${pctDesc(desc,bruto)}</b></div><div><span>Total:</span><b>${R(total)}</b></div>`:`<div><span>Total dos serviços listados:</span><b>${R(bruto)}</b></div>`}
+      <div><span>Total:</span><b>${R(total)}</b></div>
       <div><span>Total de pagamentos no período:</span><b>${R(pago)}</b></div>
       <div class="rs-dif"><span>Total diferença:</span><b>${R(pago-total)}</b></div>
     </div>
