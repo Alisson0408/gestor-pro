@@ -294,6 +294,9 @@ const MULTI=()=>!!CONFIG.CONTAS_BANCARIAS;
 const caixaId=()=>((S.contas.find(c=>c.tipo==='caixa')||(MULTI()?S.contas[0]:null))||{}).id||null;
 const nomeConta=id=>(S.contas.find(c=>c.id===id)||{}).nome;
 const optsList=(l,sel,vazio)=>(vazio!==undefined?`<option value="">${vazio}</option>`:'')+l.map(x=>`<option value="${x.id}" ${x.id===sel?'selected':''}>${esc(x.nome)}</option>`).join('');
+const descPDV=bruto=>{const F=S.pdvF,v=Math.max(0,+String(F.desc||'').replace(',','.')||0);return Math.min(bruto,F.dtipo==='%'?Math.round(bruto*Math.min(v,100))/100:v)};
+const descHint=bruto=>{const d=descPDV(bruto);return !d?'':S.pdvF.dtipo==='%'?'= −'+R(d):'= '+(Math.round(d/bruto*1000)/10).toLocaleString('pt-BR')+'%'};
+function descInfo(bruto){$('#tot').textContent=R(bruto-descPDV(bruto));const h=$('#deschint');if(h)h.textContent=descHint(bruto)}
 const normVenda=v=>({...v,total:+v.total,bruto:+v.bruto,desconto:+v.desconto,itens:(v.venda_itens||[]).map(i=>({...i,qtd:+i.qtd,preco:+i.preco,custo:+i.custo}))});
 
 // ============ TELAS FORA DO APP ============
@@ -481,13 +484,13 @@ VIEWS.pdv=()=>{if(ehLab()&&S.pdvF._lab!==S.empresa.id){S.pdvF.pg='Fiado';S.pdvF.
         <div style="grid-column:span 2"><label>Paciente <span style="font-weight:500">(opcional)</span></label><input id="pac" placeholder="Nome do paciente" value="${esc(S.pdvF.pac||'')}" oninput="S.pdvF.pac=this.value"></div>
         <div><label>Ficha / OS nº</label><input id="fic" placeholder="Ex.: 012826-1" value="${esc(S.pdvF.fic||'')}" oninput="S.pdvF.fic=this.value"></div>
         <div><label>Data de entrada</label><input id="ent" type="date" value="${S.pdvF.ent||''}" onchange="S.pdvF.ent=this.value"></div>
-        <div><label>Desconto (R$)</label><input id="desc" type="number" min="0" step="0.01" value="${S.pdvF.desc}" oninput="S.pdvF.desc=this.value;$('#tot').textContent=R(Math.max(0,${bruto}-(+this.value||0)))"></div>
+        <div><label>Desconto <span id="deschint" style="color:var(--muted);font-weight:500">${descHint(bruto)}</span></label><div style="display:flex;gap:6px"><input id="desc" type="number" min="0" step="0.01" ${S.pdvF.dtipo==='%'?'max="100"':''} placeholder="0" value="${S.pdvF.desc||''}" oninput="S.pdvF.desc=this.value;descInfo(${bruto})" style="flex:1;min-width:0"><select id="dtipo" title="Desconto em reais ou em porcentagem" onchange="S.pdvF.dtipo=this.value;descInfo(${bruto})" style="width:72px;flex:none"><option value="R$" ${S.pdvF.dtipo!=='%'?'selected':''}>R$</option><option value="%" ${S.pdvF.dtipo==='%'?'selected':''}>%</option></select></div></div>
         <div><label>Pagamento</label><select id="pg" onchange="S.pdvF.pg=this.value;render()">${(ehLab()?['Fiado','PIX','Dinheiro','Cartão de débito','Cartão de crédito','Boleto']:['PIX','Dinheiro','Cartão de débito','Cartão de crédito','Boleto','Fiado']).map(o=>`<option value="${o}" ${o===S.pdvF.pg?'selected':''}>${o==='Fiado'?(ehLab()?'📅 Mensal (fechamento do mês)':'Fiado / a prazo'):o}</option>`).join('')}</select>${S.pdvF.pg==='Fiado'&&ehLab()?'<div style="color:var(--muted);font-size:12px;margin-top:4px">O valor entra no relatório do mês do cliente. O pagamento é registrado no fechamento, em <b>Serviços executados › 💰 Receber</b>.</div>':''}</div>
         <div style="grid-column:span 2"><label>Cliente ${S.pdvF.pg==='Fiado'?'<b style="color:var(--warn)">(obrigatório no fiado)</b>':'(opcional)'}</label><div class="row" style="flex-wrap:nowrap"><select id="cli" onchange="S.pdvF.cli=this.value;pdvAplicarTabela()">${optsList(S.clientes,S.pdvF.cli,'Consumidor (sem cadastro)')}</select><button class="btn sm" title="Cadastrar cliente" onclick="formCad('clientes',null,true)">+ Novo</button></div></div>
         ${S.pdvF.pg==='Fiado'?`<div style="grid-column:span 2"><label>${ehLab()?'Vencimento (acerto)':'Vencimento do fiado'}</label><input type="date" id="venc" value="${S.pdvF.venc||vencPadrao()}" onchange="S.pdvF.venc=this.value"></div>`
         :S.contas.length&&MULTI()?`<div style="grid-column:span 2"><label>Recebido em (conta)</label><select id="cta" onchange="S.pdvF.conta=this.value">${optsList(S.contas,S.pdvF.conta,'Não lançar no financeiro')}</select></div>`:''}
       </div>
-      <div class="total" id="tot">${R(bruto)}</div>
+      <div class="total" id="tot">${R(bruto-descPDV(bruto))}</div>
       <div class="row"><button class="btn" onclick="S.cart=[];render()">Limpar</button><button class="btn p sp" id="bf" onclick="finalizar(this)">✓ Finalizar venda</button></div>
     </div>
   </div>`;
@@ -520,7 +523,7 @@ function finalizar(b,conferido){
   busy(b,async()=>{
     const F=S.pdvF,fiado=F.pg==='Fiado';
     if(fiado&&!F.cli)return toast('Escolha ou cadastre o cliente para vender fiado',1);
-    const r=await rpc('registrar_venda',{p_empresa:S.empresa.id,p_itens:S.cart.map(i=>({produto_id:i.produto_id,qtd:i.qtd,preco:+i.preco})),p_desconto:+F.desc||0,p_pagamento:F.pg,p_cliente:null,
+    const r=await rpc('registrar_venda',{p_empresa:S.empresa.id,p_itens:S.cart.map(i=>({produto_id:i.produto_id,qtd:i.qtd,preco:+i.preco})),p_desconto:descPDV(S.cart.reduce((s,i)=>s+i.qtd*i.preco,0)),p_pagamento:F.pg,p_cliente:null,
       p_cliente_id:F.cli||null,p_conta:fiado?null:(F.conta||null),p_vencimento:fiado?(F.venc||vencPadrao()):null,p_paciente:F.pac||null,p_ficha:F.fic||null,p_entrada:F.ent||null});
     if(F.os){try{const o=(await q(sb.from('ordens_servico').select('numero,componentes,componentes_baixados').eq('id',F.os)))[0];let falhas=[];
       if(o&&!o.componentes_baixados){for(const c of (o.componentes||[]).filter(c=>!c.cobrar)){try{await rpc('registrar_saida',{p_produto:c.produto_id,p_qtd:+c.qtd,p_motivo:'Uso na OS '+o.numero,p_obs:null})}catch(e){falhas.push((P(c.produto_id)||{}).nome||'componente')}}}
