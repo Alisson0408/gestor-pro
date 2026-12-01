@@ -980,8 +980,8 @@ VIEWS.fechamento=async()=>{
     <div style="align-self:end"><button class="btn" style="width:100%" onclick="S.fc.mes=mesShift(S.fc.mes,1);render()">Próximo mês ▶</button></div>
   </div></div>
   <div class="card" style="margin-top:16px;display:flex;align-items:center;gap:12px;flex-wrap:wrap">
-    ${fechado?`<div><b style="color:var(--ok)">✅ ${mesNome(S.fc.mes)} fechado</b> em ${dtBR(fechado.fechado_em)}</div><span class="sp"></span><button class="btn" onclick="fcImprimirTodos()">🖨️ Imprimir todos os extratos</button><button class="btn" onclick="fcReabrir()">↩️ Reabrir mês</button>`
-      :`<div><b>${mesNome(S.fc.mes)}</b> ainda aberto · ${linhas.filter(l=>l.total>0).length} cliente(s)</div><span class="sp"></span>${linhas.length?`<button class="btn p" id="bfc" onclick="fcFechar()">🔒 Fechar mês e imprimir extratos</button>`:''}`}
+    ${fechado?`<div><b style="color:var(--ok)">✅ ${mesNome(S.fc.mes)} fechado</b> em ${dtBR(fechado.fechado_em)}</div><span class="sp"></span><button class="btn" onclick="fcExcel()">📊 Excel (todos)</button><button class="btn" onclick="fcImprimirTodos()">🖨️ Imprimir todos os extratos</button><button class="btn" onclick="fcReabrir()">↩️ Reabrir mês</button>`
+      :`<div><b>${mesNome(S.fc.mes)}</b> ainda aberto · ${linhas.filter(l=>l.total>0).length} cliente(s)</div><span class="sp"></span>${linhas.length?`<button class="btn" onclick="fcExcel()">📊 Excel (todos)</button><button class="btn p" id="bfc" onclick="fcFechar()">🔒 Fechar mês e imprimir extratos</button>`:''}`}
   </div>
   <div class="grid k3" style="margin-top:16px"><div class="card kpi"><div class="l">Total do mês</div><div class="v">${R(tot)}</div></div><div class="card kpi"><div class="l">Recebido</div><div class="v" style="color:var(--ok)">${R(rec)}</div></div><div class="card kpi"><div class="l">A receber</div><div class="v" style="color:${arec>0?(atrasou?'var(--bad)':'var(--warn)'):'var(--ok)'}">${R(arec)}</div><div class="h">Vencimento ${dtBR(venc)}</div></div></div>
   <div class="card tw" style="margin-top:16px"><h3>Clientes do mês</h3>
@@ -1072,7 +1072,7 @@ async function relServ(cid){
   const r=relServDoc(cid,await empDados());const {c}=r;S._rsDoc=r;
   const w=waLink(c.telefone);
   modal(`<div style="max-height:70vh;overflow:auto;background:#fff;border-radius:10px;padding:6px">${r.doc}</div>
-  <div class="row" style="margin-top:12px"><button class="btn" onclick="fechar()">Fechar</button><span class="sp"></span><button class="btn" onclick="copiarRelServ()">📋 Copiar resumo</button>${w?`<a class="btn" style="text-decoration:none" target="_blank" rel="noopener noreferrer" href="${w}?text=${encodeURIComponent(txtRelServ())}">📲 WhatsApp</a>`:''}<button class="btn p" onclick="imprimirRelServ()">🖨️ Imprimir / PDF</button></div>`);
+  <div class="row" style="margin-top:12px"><button class="btn" onclick="fechar()">Fechar</button><span class="sp"></span><button class="btn" onclick="copiarRelServ()">📋 Copiar resumo</button>${w?`<a class="btn" style="text-decoration:none" target="_blank" rel="noopener noreferrer" href="${w}?text=${encodeURIComponent(txtRelServ())}">📲 WhatsApp</a>`:''}<button class="btn" onclick="excelRelServ()">📊 Excel</button><button class="btn p" onclick="imprimirRelServ()">🖨️ Imprimir / PDF</button></div>`);
   $('#mbox').style.width='min(980px,100%)';
 }
 function relServDoc(cid,emp){
@@ -1101,6 +1101,63 @@ function relServDoc(cid,emp){
   return {doc,c,total,pago,ln,emp};
 }
 function txtRelServ(){const r=S._rsDoc,F=S.rs,dt=x=>new Date(x+'T12:00').toLocaleDateString('pt-BR');return `*${r.emp.nome}*\nServiços executados de ${dt(F.de)} a ${dt(F.ate)}\nCliente: ${r.c.nome}\n\n${r.ln.map(l=>`• ${N(l.qtd)}x ${l.desc}${l.pac?' — Pac. '+l.pac:''} — ${R(l.valor)}`).join('\n')}\n\n*Total: ${R(r.total)}*\n\nSegue o relatório em PDF. Qualquer dúvida estamos à disposição!`}
+// ---- Excel (.xlsx) gerado no próprio navegador, sem biblioteca externa
+// sheets: [{nome, linhas:[[célula...]], larg:[col widths]}]; célula: texto, número, ou {v, s:'b'|'tit'|'cab'|'rs'|'rsb'}
+function xlsxBlob(sheets){
+  const enc=new TextEncoder(),X=t=>String(t??'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/[\x00-\x08\x0b\x0c\x0e-\x1f]/g,'');
+  const ST={n:0,b:1,rs:2,rsb:3,tit:4,cab:5},col=i=>{let r='';i++;while(i){const m=(i-1)%26;r=String.fromCharCode(65+m)+r;i=(i-m-1)/26}return r};
+  const usados=new Set(),nomeAba=n=>{let b=String(n||'Planilha').replace(/[\[\]:*?\/\\]/g,' ').trim().slice(0,31)||'Planilha',x=b,k=2;while(usados.has(x.toLowerCase()))x=b.slice(0,27)+' ('+(k++)+')';usados.add(x.toLowerCase());return x};
+  const abas=sheets.map(sh=>({nome:nomeAba(sh.nome),xml:`<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">${sh.larg?`<cols>${sh.larg.map((w,i)=>`<col min="${i+1}" max="${i+1}" width="${w}" customWidth="1"/>`).join('')}</cols>`:''}<sheetData>${sh.linhas.map((ln,r)=>`<row r="${r+1}">${(ln||[]).map((c,ci)=>{if(c==null||c==='')return '';const o=typeof c==='object'?c:{v:c},st=ST[o.s||(typeof o.v==='number'?'rs':'n')]||0,ref=col(ci)+(r+1);return typeof o.v==='number'?`<c r="${ref}" s="${st}"><v>${o.v}</v></c>`:`<c r="${ref}" s="${st}" t="inlineStr"><is><t xml:space="preserve">${X(o.v)}</t></is></c>`}).join('')}</row>`).join('')}</sheetData><pageSetup orientation="landscape" fitToWidth="1" fitToHeight="0"/></worksheet>`}));
+  const files=[
+    ['[Content_Types].xml',`<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>${abas.map((a,i)=>`<Override PartName="/xl/worksheets/sheet${i+1}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>`).join('')}</Types>`],
+    ['_rels/.rels',`<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>`],
+    ['xl/workbook.xml',`<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets>${abas.map((a,i)=>`<sheet name="${X(a.nome)}" sheetId="${i+1}" r:id="rId${i+1}"/>`).join('')}</sheets></workbook>`],
+    ['xl/_rels/workbook.xml.rels',`<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${abas.map((a,i)=>`<Relationship Id="rId${i+1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet${i+1}.xml"/>`).join('')}<Relationship Id="rId${abas.length+1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>`],
+    ['xl/styles.xml',`<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><numFmts count="1"><numFmt numFmtId="164" formatCode="&quot;R$&quot; #,##0.00"/></numFmts><fonts count="3"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="14"/><name val="Calibri"/></font></fonts><fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FFE5E9F0"/></patternFill></fill></fills><borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="6"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1"/><xf numFmtId="164" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/><xf numFmtId="164" fontId="1" fillId="0" borderId="0" xfId="0" applyNumberFormat="1" applyFont="1"/><xf numFmtId="0" fontId="2" fillId="0" borderId="0" xfId="0" applyFont="1"/><xf numFmtId="0" fontId="1" fillId="2" borderId="0" xfId="0" applyFont="1" applyFill="1"/></cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>`],
+    ...abas.map((a,i)=>[`xl/worksheets/sheet${i+1}.xml`,a.xml])];
+  // ZIP sem compressão (store) + CRC32
+  const T=xlsxBlob.crc||(xlsxBlob.crc=(()=>{const t=new Uint32Array(256);for(let n=0;n<256;n++){let c=n;for(let k=0;k<8;k++)c=c&1?0xEDB88320^(c>>>1):c>>>1;t[n]=c>>>0}return t})());
+  const crc=b=>{let c=0xFFFFFFFF;for(let i=0;i<b.length;i++)c=T[(c^b[i])&255]^(c>>>8);return (c^0xFFFFFFFF)>>>0};
+  const d=new Date(),dt=((d.getFullYear()-1980)<<9)|((d.getMonth()+1)<<5)|d.getDate(),tm=(d.getHours()<<11)|(d.getMinutes()<<5)|(d.getSeconds()>>1);
+  const parts=[],cen=[];let off=0;
+  for(const [nome,txt] of files){const n=enc.encode(nome),b=enc.encode(txt),c=crc(b);
+    const h=new DataView(new ArrayBuffer(30));h.setUint32(0,0x04034b50,true);h.setUint16(4,20,true);h.setUint16(6,0x0800,true);h.setUint16(10,tm,true);h.setUint16(12,dt,true);h.setUint32(14,c,true);h.setUint32(18,b.length,true);h.setUint32(22,b.length,true);h.setUint16(26,n.length,true);
+    parts.push(new Uint8Array(h.buffer),n,b);
+    const ce=new DataView(new ArrayBuffer(46));ce.setUint32(0,0x02014b50,true);ce.setUint16(4,20,true);ce.setUint16(6,20,true);ce.setUint16(8,0x0800,true);ce.setUint16(12,tm,true);ce.setUint16(14,dt,true);ce.setUint32(16,c,true);ce.setUint32(20,b.length,true);ce.setUint32(24,b.length,true);ce.setUint16(28,n.length,true);ce.setUint32(42,off,true);
+    cen.push(new Uint8Array(ce.buffer),n);off+=30+n.length+b.length}
+  const cs=cen.reduce((s,x)=>s+x.length,0),e=new DataView(new ArrayBuffer(22));e.setUint32(0,0x06054b50,true);e.setUint16(8,files.length,true);e.setUint16(10,files.length,true);e.setUint32(12,cs,true);e.setUint32(16,off,true);
+  return new Blob([...parts,...cen,new Uint8Array(e.buffer)],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'});
+}
+function baixarArquivo(blob,nome){const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=nome;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},1500)}
+const nomeArq=t=>String(t).normalize('NFD').replace(/[̀-ͯ]/g,'').replace(/[^\w\- ]+/g,'').trim().replace(/\s+/g,'_');
+// Planilha de "Serviços executados" de um cliente (mesmo padrão do PDF: serviços e Total)
+function abaRelServ(r){
+  const dt=x=>x?new Date(String(x).length===10?x+'T12:00':x).toLocaleDateString('pt-BR'):'',F=S.rs||{};
+  return {nome:r.c.nome,larg:[6,46,13,28,14,12,12],linhas:[
+    [{v:r.emp.nome||S.empresa.nome,s:'tit'}],
+    [{v:'Serviços Executados',s:'b'},'',`${dt(F.de)} a ${dt(F.ate)}`],
+    [{v:'Cliente: '+r.c.nome,s:'b'}],
+    ...(r.c.endereco?[['Endereço: '+r.c.endereco]]:[]),
+    [],
+    ['Qtd','Descrição','Ficha','Paciente','Valor','Entrada','Finalizado'].map(v=>({v,s:'cab'})),
+    ...r.ln.map(l=>[{v:l.qtd,s:'n'},l.desc,l.ficha,l.pac,l.valor,dt(l.ent),dt(l.fin)]),
+    [],
+    ['','','',{v:'Total:',s:'b'},{v:r.total,s:'rsb'}],
+    ...(S.empresa.os_rodape?[[],[{v:S.empresa.os_rodape,s:'b'}]]:[]),
+    [],['Emitido em '+new Date().toLocaleDateString('pt-BR')]]};
+}
+function excelRelServ(){const r=S._rsDoc;if(!r)return;baixarArquivo(xlsxBlob([abaRelServ(r)]),nomeArq('Servicos executados '+(S.rs&&S.rs.de||'').slice(0,7)+' '+r.c.nome)+'.xlsx');toast('Planilha do Excel baixada ✅')}
+async function fcExcel(){
+  const emp=await empDados();const ls=(S._fc.linhas||[]).filter(l=>l.total>0);
+  if(!ls.length)return toast('Nenhum cliente neste mês',1);
+  const rs=ls.map(l=>relServDoc(l.cliente_id,emp));
+  const resumo={nome:'Resumo',larg:[44,12,16],linhas:[[{v:emp.nome||S.empresa.nome,s:'tit'}],[{v:'Fechamento de '+mesNome(S.fc.mes),s:'b'}],[],
+    ['Cliente','Serviços','Total'].map(v=>({v,s:'cab'})),
+    ...rs.map(r=>[r.c.nome,{v:r.ln.reduce((s,l)=>s+l.qtd,0),s:'n'},r.total]),
+    [],[{v:'Total geral',s:'b'},{v:rs.reduce((s,r)=>s+r.ln.reduce((a,l)=>a+l.qtd,0),0),s:'b'},{v:rs.reduce((s,r)=>s+r.total,0),s:'rsb'}],
+    [],['Uma aba por cliente com os serviços do mês.']]};
+  baixarArquivo(xlsxBlob([resumo,...rs.map(abaRelServ)]),nomeArq('Fechamento '+S.fc.mes+' '+(emp.nome||S.empresa.nome))+'.xlsx');toast('Planilha do Excel baixada ✅');
+}
 function copiarRelServ(){navigator.clipboard.writeText(txtRelServ()).then(()=>toast('Resumo copiado!'),()=>toast('Não foi possível copiar',1))}
 function imprimirDoc(html,titulo,pg,mg){
   let area=$('#printArea');if(!area){area=document.createElement('div');area.id='printArea';document.body.appendChild(area)}
