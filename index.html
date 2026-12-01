@@ -1091,18 +1091,16 @@ function relServDoc(cid,emp){
     <table class="rs-t"><thead><tr><th>Qtd</th><th>Descrição</th><th>Ficha</th><th>Paciente</th><th class="n">Valor</th><th>Entrada</th><th>Finalizado</th></tr></thead><tbody>
     ${ln.map(l=>`<tr><td>${N(l.qtd)}</td><td>${esc(l.desc)}</td><td class="nw">${esc(l.ficha)}</td><td>${esc(l.pac)||'—'}</td><td class="n">${R(l.valor)}</td><td class="nw">${dt(l.ent)}</td><td class="nw">${dt(l.fin)}</td></tr>`).join('')||'<tr><td colspan="7" style="text-align:center;padding:14px">Nenhum serviço no período</td></tr>'}
     </tbody></table>
-    ${pgLin.length?`<table class="rs-t" style="margin-top:10px;max-width:420px;margin-left:auto"><thead><tr><th>Pagamento recebido</th><th>Forma</th><th class="n">Valor</th></tr></thead><tbody>${pgLin.map(p=>`<tr><td class="nw">${dt(p.d)}</td><td>${esc(p.f)}</td><td class="n">${R(p.v)}</td></tr>`).join('')}</tbody></table>`:''}
+    
     <div class="rs-tot">
-      <div><span>Total:</span><b>${R(total)}</b></div>
-      <div><span>Total de pagamentos no período:</span><b>${R(pago)}</b></div>
-      <div class="rs-dif"><span>Total diferença:</span><b>${R(pago-total)}</b></div>
+      <div class="rs-dif"><span>Total:</span><b>${R(total)}</b></div>
     </div>
     ${S.empresa.os_rodape?`<div style="margin-top:14px;text-align:center;font-weight:700;font-size:11px;white-space:pre-line">${esc(S.empresa.os_rodape)}</div>`:''}
     <div class="rs-rod">Emitido em ${new Date().toLocaleDateString('pt-BR')} · ${esc(emp.nome)}</div>
   </div>`;
   return {doc,c,total,pago,ln,emp};
 }
-function txtRelServ(){const r=S._rsDoc,F=S.rs,dt=x=>new Date(x+'T12:00').toLocaleDateString('pt-BR');return `*${r.emp.nome}*\nServiços executados de ${dt(F.de)} a ${dt(F.ate)}\nCliente: ${r.c.nome}\n\n${r.ln.map(l=>`• ${N(l.qtd)}x ${l.desc}${l.pac?' — Pac. '+l.pac:''} — ${R(l.valor)}`).join('\n')}\n\n*Total: ${R(r.total)}*\nPagamentos no período: ${R(r.pago)}\nDiferença: ${R(r.pago-r.total)}\n\nSegue o relatório em PDF. Qualquer dúvida estamos à disposição!`}
+function txtRelServ(){const r=S._rsDoc,F=S.rs,dt=x=>new Date(x+'T12:00').toLocaleDateString('pt-BR');return `*${r.emp.nome}*\nServiços executados de ${dt(F.de)} a ${dt(F.ate)}\nCliente: ${r.c.nome}\n\n${r.ln.map(l=>`• ${N(l.qtd)}x ${l.desc}${l.pac?' — Pac. '+l.pac:''} — ${R(l.valor)}`).join('\n')}\n\n*Total: ${R(r.total)}*\n\nSegue o relatório em PDF. Qualquer dúvida estamos à disposição!`}
 function copiarRelServ(){navigator.clipboard.writeText(txtRelServ()).then(()=>toast('Resumo copiado!'),()=>toast('Não foi possível copiar',1))}
 function imprimirDoc(html,titulo,pg,mg){
   let area=$('#printArea');if(!area){area=document.createElement('div');area.id='printArea';document.body.appendChild(area)}
@@ -1142,9 +1140,8 @@ async function relFicha(id){
       ${v.itens.map(i=>{const pr=S.produtos.find(p=>p.id===i.produto_id);return `<tr><td>${N(i.qtd)}</td><td>${esc(i.nome)}${esc(descCli(pr))}</td><td class="n">${R(i.preco)}</td><td class="n">${R(i.qtd*i.preco)}</td></tr>`}).join('')}
     </tbody></table>
     <div class="rs-tot">
-      ${v.desconto?`<div><span>Desconto:</span><b>${pctDesc(v.desconto,v.bruto)}</b></div>`:`<div><span>Subtotal:</span><b>${R(v.bruto)}</b></div>`}
+      ${v.desconto?`<div><span>Desconto:</span><b>${pctDesc(v.desconto,v.bruto)}</b></div>`:''}
       <div class="rs-dif"><span>Total:</span><b>${R(v.total)}</b></div>
-      ${v.pagamento&&v.pagamento!=='Fiado'?`<div><span>Pagamento:</span><b>${esc(v.pagamento)}</b></div>`:''}
     </div>
     ${txOS.length?`<div style="margin-top:14px;border:1px solid #1d2433;border-radius:4px;padding:8px 10px;font-size:12px;white-space:pre-line"><b>Trabalho / Observações:</b><br>${txOS.map(esc).join('\n')}</div>`:''}
     <div style="margin-top:34px;display:flex;gap:40px"><div style="flex:1;border-top:1px solid #1d2433;padding-top:4px;text-align:center;font-size:11px">${esc(emp.nome)}</div><div style="flex:1;border-top:1px solid #1d2433;padding-top:4px;text-align:center;font-size:11px">Recebido por</div></div>
