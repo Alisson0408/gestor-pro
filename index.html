@@ -933,7 +933,7 @@ VIEWS.servexec=async()=>{
   vs.forEach(v=>{const r=ad(v.cliente_id);r.serv+=v.venda_itens.reduce((s,i)=>s+ +i.qtd,0);r.total+=+v.total});
   pg.forEach(l=>{ad(l.cliente_id).pago+=+l.valor});ab.forEach(l=>{if(res[l.cliente_id])res[l.cliente_id].aberto+=+l.valor});
   S._rs={vs,pg,ab};try{S._pb=await rpc('pode_baixar',{p_empresa:E})}catch(e){S._pb=false}
-  const linhas=Object.entries(res).filter(([,r])=>r.total>0||r.pago>0).map(([id,r])=>({id,nome:(S.clientes.find(c=>c.id===id)||{}).nome||'(cliente removido)',...r})).sort((a,b)=>b.total-a.total);
+  const linhas=Object.entries(res).filter(([,r])=>r.total>0||r.pago>0).map(([id,r])=>({id,nome:(S.clientes.find(c=>c.id===id)||{}).nome||'(cliente removido)',...r})).sort((a,b)=>a.nome.localeCompare(b.nome,'pt-BR',{sensitivity:'base'}));
   const tot=linhas.reduce((s,l)=>s+l.total,0),totp=linhas.reduce((s,l)=>s+l.pago,0);
   return `<div class="row"><div><h1>Serviços executados</h1><p class="sub">Relatório mensal por cliente: serviços, pacientes e valores, pronto para imprimir em PDF e mandar.</p></div><span class="sp"></span>${S._pb?'<button class="btn ok" style="background:var(--ok);color:#fff;border-color:var(--ok)" onclick="formReceber()">💰 Receber pagamento</button> ':''}${dono()?'<button class="btn" onclick="formCabecalho()">🏢 Dados do cabeçalho</button>':''}</div>
   <div class="card"><div class="f">
@@ -944,9 +944,9 @@ VIEWS.servexec=async()=>{
     <div style="align-self:end"><button class="btn" style="width:100%" onclick="const d=new Date(S.rs.de+'T12:00');d.setMonth(d.getMonth()-1);const a=d.toISOString().slice(0,8);S.rs.de=a+'01';S.rs.ate=a+String(new Date(d.getFullYear(),d.getMonth()+1,0).getDate()).padStart(2,'0');render()">Mês anterior</button></div>
   </div></div>
   <div class="grid k3" style="margin-top:16px"><div class="card kpi"><div class="l">Clientes atendidos</div><div class="v">${linhas.filter(l=>l.total>0).length}</div></div><div class="card kpi"><div class="l">Total em serviços</div><div class="v">${R(tot)}</div></div><div class="card kpi"><div class="l">Em aberto (geral)</div><div class="v" style="color:${linhas.reduce((s,l)=>s+l.aberto,0)>0?'var(--bad)':'var(--ok)'}">${R(linhas.reduce((s,l)=>s+l.aberto,0))}</div></div></div>
-  <div class="card tw" style="margin-top:16px"><h3>Clientes no período <span class="sp"></span><span style="color:var(--muted);font-size:13px;font-weight:500">Toque em "Relatório" para gerar o extrato de cada um</span></h3>
+  <div class="card tw" style="margin-top:16px"><h3>Clientes no período <span class="sp"></span><span style="color:var(--muted);font-size:13px;font-weight:500">Em ordem alfabética · imprima ou salve o extrato de cada um direto na linha</span></h3>
   <table><tr><th>Cliente</th><th class="num">Serviços</th><th class="num">Total</th><th class="num">Em aberto (geral)</th><th></th></tr>
-  ${linhas.map(l=>`<tr><td><b>${esc(l.nome)}</b></td><td class="num">${N(l.serv)}</td><td class="num">${R(l.total)}</td><td class="num">${l.aberto?R(l.aberto):'—'}</td><td class="num" style="white-space:nowrap">${S._pb?`<button class="btn sm" onclick="formReceber('${l.id}')">💰 Receber</button> `:''}<button class="btn sm p" onclick="relServ('${l.id}')">📑 Relatório</button></td></tr>`).join('')||'<tr><td colspan="5" class="empty">Nenhuma venda com cliente neste período.<br><span style="font-size:13px">No PDV, escolha o cliente (e o paciente) ao finalizar, para a venda aparecer aqui.</span></td></tr>'}
+  ${linhas.map(l=>`<tr><td><b>${esc(l.nome)}</b></td><td class="num">${N(l.serv)}</td><td class="num">${R(l.total)}</td><td class="num">${l.aberto?R(l.aberto):'—'}</td><td class="num" style="white-space:nowrap">${S._pb?`<button class="btn sm" onclick="formReceber('${l.id}')">💰 Receber</button> `:''}<button class="btn sm" onclick="relServ('${l.id}')">📑 Ver</button> <button class="btn sm" title="Imprimir o extrato deste cliente" onclick="rsDireto('${l.id}','imp')">🖨️ Imprimir</button> <button class="btn sm p" title="Salvar o extrato deste cliente em PDF" onclick="rsDireto('${l.id}','pdf')">💾 Salvar PDF</button></td></tr>`).join('')||'<tr><td colspan="5" class="empty">Nenhuma venda com cliente neste período.<br><span style="font-size:13px">No PDV, escolha o cliente (e o paciente) ao finalizar, para a venda aparecer aqui.</span></td></tr>'}
   </table></div>
   <div class="card" style="margin-top:16px"><h3>Gerar para um cliente</h3><div class="row" style="flex-wrap:nowrap"><select id="rscli">${optsList(S.clientes,S.rs.cli,'Escolha o cliente')}</select><button class="btn p" onclick="const c=$('#rscli').value;if(!c)return toast('Escolha o cliente',1);S.rs.cli=c;relServ(c)">Gerar relatório</button></div></div>`;
 };
@@ -1169,6 +1169,12 @@ function imprimirDoc(html,titulo,pg,mg){
 // Relatório de Serviço já sai em 80% (igual à "Escala 80" que a Nádia escolhia na impressão), com a escala do Chrome no Padrão
 function imprimirRelFicha(){imprimirDoc(`<div style="zoom:.8">${S._rfDoc.doc}</div>`,S._rfDoc.titulo)}
 function imprimirRelServ(){imprimirDoc(S._rsDoc.doc,'Servicos executados - '+S._rsDoc.c.nome)}
+// Imprimir / salvar PDF direto da linha do cliente (sem abrir o relatório antes)
+async function rsDireto(cid,modo){
+  try{S._rsDoc=relServDoc(cid,await empDados())}catch(e){return erro(e)}
+  if(modo==='pdf')toast('Na janela que abrir, em "Destino", escolha "Salvar como PDF" e clique em Salvar.');
+  imprimirDoc(S._rsDoc.doc,'Servicos executados '+(S.rs.de||'').slice(0,7)+' - '+S._rsDoc.c.nome);
+}
 // ---- Relatório de um serviço (ficha)
 async function relFicha(id){
   let v;try{v=normVenda((await q(sb.from('vendas').select('*,venda_itens(*)').eq('id',id)))[0])}catch(e){return erro(e)}
