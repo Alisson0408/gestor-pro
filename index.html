@@ -973,7 +973,7 @@ VIEWS.fechamento=async()=>{
   const tot=linhas.reduce((s,l)=>s+l.total,0),rec=linhas.reduce((s,l)=>s+l.pago,0),arec=linhas.reduce((s,l)=>s+l.aberto,0);
   const fechado=fx&&fx[0],dtBR=x=>new Date(String(x).length===10?x+'T12:00':x).toLocaleDateString('pt-BR');
   const sit=l=>l.aberto<=0.005?'<span class="tag t-ok">Pago</span>':(atrasou?'<span class="tag t-bad">Atrasado</span>':'<span class="tag t-warn">Aberto</span>');
-  return `<div class="row"><div><h1>🗓️ Fechamento do mês</h1><p class="sub">Feche o mês, imprima os extratos de todos os clientes e dê baixa quando o pagamento chegar. Acerto até o dia ${FC_DIA_ACERTO} do mês seguinte.</p></div></div>
+  return `<div class="row"><div><h1>🗓️ Fechamento do mês</h1><p class="sub">Feche o mês e imprima os extratos de todos os clientes. Acerto até o dia ${FC_DIA_ACERTO} do mês seguinte.</p></div></div>
   <div class="card"><div class="f">
     <div><label>Mês</label><input type="month" value="${S.fc.mes}" onchange="if(this.value){S.fc.mes=this.value;render()}"></div>
     <div style="align-self:end"><button class="btn" style="width:100%" onclick="S.fc.mes=mesShift(S.fc.mes,-1);render()">◀ Mês anterior</button></div>
@@ -985,9 +985,9 @@ VIEWS.fechamento=async()=>{
   </div>
   <div class="grid k3" style="margin-top:16px"><div class="card kpi"><div class="l">Total do mês</div><div class="v">${R(tot)}</div></div><div class="card kpi"><div class="l">Clientes</div><div class="v">${linhas.filter(l=>l.total>0).length}</div></div><div class="card kpi"><div class="l">Fichas</div><div class="v">${N(linhas.reduce((s,l)=>s+(+l.fichas||0),0))}</div></div></div>
   <div class="card tw" style="margin-top:16px"><h3>Clientes do mês</h3>
-  <table><tr><th>Cliente</th><th class="num">Fichas</th><th class="num">Total</th><th>Situação</th><th></th></tr>
-  ${linhas.map(l=>`<tr><td><b>${esc(l.nome)}</b></td><td class="num">${N(l.fichas)}</td><td class="num">${R(l.total)}</td><td>${sit(l)}</td><td class="num" style="white-space:nowrap"><button class="btn sm" onclick="relServ('${l.cliente_id}')">📑 Extrato</button>${S._pb&&l.aberto>0.005?` <button class="btn sm ok" style="background:var(--ok);color:#fff;border-color:var(--ok)" onclick="fcReceber('${l.cliente_id}')">✓ Recebido</button>`:''}</td></tr>`).join('')||'<tr><td colspan="5" class="empty">Nenhuma ficha com cliente neste mês.</td></tr>'}
-  </table>${S._pb?'':'<p class="sub" style="margin:10px 0 0">Só o responsável pelo financeiro desta empresa dá baixa nos pagamentos.</p>'}</div>`;
+  <table><tr><th>Cliente</th><th class="num">Fichas</th><th class="num">Total</th><th></th></tr>
+  ${linhas.map(l=>`<tr><td><b>${esc(l.nome)}</b></td><td class="num">${N(l.fichas)}</td><td class="num">${R(l.total)}</td><td class="num" style="white-space:nowrap"><button class="btn sm" onclick="relServ('${l.cliente_id}')">📑 Extrato</button>${S._pb&&l.aberto>0.005?` <button class="btn sm ok" style="background:var(--ok);color:#fff;border-color:var(--ok)" onclick="fcReceber('${l.cliente_id}')">✓ Recebido</button>`:''}</td></tr>`).join('')||'<tr><td colspan="4" class="empty">Nenhuma ficha com cliente neste mês.</td></tr>'}
+  </table></div>`;
 };
 async function fcImprimirTodos(){
   const emp=await empDados();const ls=(S._fc.linhas||[]).filter(l=>l.total>0);
