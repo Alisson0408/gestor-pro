@@ -1310,7 +1310,7 @@ function formOS(id){
     <div style="grid-column:span 4"><label>Observações</label><textarea name="obs" rows="3" style="width:100%">${esc(o.obs||'')}</textarea></div>
     <div style="grid-column:span 4;display:flex;gap:18px;flex-wrap:wrap">${chk('urgente','⚡ Urgente')}${chk('remoldagem','Remoldagem')}${chk('suspenso','Suspenso')}</div>
   </form>
-  <div class="row" style="margin-top:12px">${id&&dono()?`<button class="btn d" onclick="fechar();confirmar('Excluir a ficha ${esc(o.numero)}?',()=>delOS('${id}'))">Excluir</button>`:''}${id?`<button class="btn" onclick="salvarOS('${id}',true)">🖨️ Salvar e imprimir</button>`:''}${id&&o.venda_id&&dono()?`<button class="btn" onclick="fechar();reabrirOS('${id}')">↩ Reabrir ficha</button>`:''}${id&&!o.venda_id&&osAberta(o)?`<button class="btn" title="Passar os trabalhos desta ficha para outra ficha aberta da mesma clínica" onclick="fechar();juntarOS('${id}')">🔗 Juntar com outra ficha</button>`:''}<span class="sp"></span><button class="btn" onclick="fechar()">Cancelar</button><button class="btn p" id="bos2" onclick="salvarOS('${id||''}')">Salvar</button>${!o.venda_id&&o.status!=='entregue'&&o.status!=='cancelado'?`<button class="btn ok" style="background:var(--ok);color:#fff;border-color:var(--ok)" onclick="salvarOS('${id||''}',false,true)">✓ Salvar e finalizar venda</button>`:''}</div>`);
+  <div class="row" style="margin-top:12px">${id&&dono()?`<button class="btn d" onclick="fechar();confirmar('Excluir a ficha ${esc(o.numero)}?',()=>delOS('${id}'))">Excluir</button>`:''}${id?`<button class="btn" onclick="salvarOS('${id}',true)">🖨️ Salvar e imprimir</button>`:''}${id&&o.venda_id&&dono()?`<button class="btn" onclick="fechar();reabrirOS('${id}')">↩ Reabrir ficha</button>`:''}${id&&!o.venda_id&&osAberta(o)?`<button class="btn" title="Passar os trabalhos desta ficha para outra ficha aberta da mesma clínica" onclick="fechar();juntarOS('${id}')">🔗 Juntar com outra ficha</button>`:''}<span class="sp"></span><button class="btn" onclick="fechar()">Cancelar</button><button class="btn" title="Salva a ficha e gera o orçamento para imprimir ou salvar em PDF (não finaliza a venda)" onclick="salvarOS('${id||''}',false,false,true)">📄 Orçamento</button><button class="btn p" id="bos2" onclick="salvarOS('${id||''}')">Salvar</button>${!o.venda_id&&o.status!=='entregue'&&o.status!=='cancelado'?`<button class="btn ok" style="background:var(--ok);color:#fff;border-color:var(--ok)" onclick="salvarOS('${id||''}',false,true)">✓ Salvar e finalizar venda</button>`:''}</div>`);
   $('#mbox').style.width='min(980px,100%)';{const nf=$('#fos [name=numero]');nf.autocomplete='off';if(!id){nf.placeholder='Gerando número…';proxNumOS().then(n=>{if(n&&!nf.value){nf.value=n;nf.dataset.sug=n;nf.title='Número gerado automaticamente. Não precisa digitar.'}})}}
   S._osCompTrava=!!(o.componentes_baixados&&o.venda_id);(o.componentes||[]).forEach(c=>osCompLinha(c));
   {const f=$('#fos');if(!id){f.prevista.dataset.auto=1;f.data_lab.dataset.auto=1}
@@ -1352,7 +1352,7 @@ function osCompProd(sel){const l=sel.parentNode,o=sel.selectedOptions[0];if(o&&o
 async function proxNumOS(){try{const E=S.empresa.id;
   const a=await q(sb.from('ordens_servico').select('seq').eq('empresa_id',E).not('seq','is',null).order('seq',{ascending:false}).limit(1));
   return String(((a[0]&&+a[0].seq)||0)+1).padStart(6,'0')+'-1'}catch(e){return ''}}
-function salvarOS(id,imp,fin){
+function salvarOS(id,imp,fin,orc){
   const fm=$('#fos'),d={};
   if(!S._osCompTrava)d.componentes=[...document.querySelectorAll('#oscomp .oscl')].map(l=>({produto_id:l.querySelector('.ocp').value,qtd:+l.querySelector('.ocq').value||0,preco:l.querySelector('.ocu').value===''?null:+l.querySelector('.ocu').value,cobrar:l.querySelector('.occ').checked})).filter(c=>c.produto_id&&c.qtd>0);
   d.servicos=osServLer();
@@ -1367,7 +1367,7 @@ function salvarOS(id,imp,fin){
     S._osNovaOk=0;
     if(id){await q(sb.from('ordens_servico').update(d).eq('id',id));const ox=(S._os||[]).find(x=>x.id===id);if(ox)Object.assign(ox,d)}
     else{const r=await q(sb.from('ordens_servico').insert({...d,empresa_id:S.empresa.id}).select('*'));if(r[0]){id=r[0].id;(S._os=S._os||[]).push(r[0])}toast('Ficha '+(r[0]&&r[0].numero||'')+' criada')}
-    fechar();if(fin&&id)return finalizarOS(id);render();if(imp&&id)imprimirOS(id);
+    fechar();if(fin&&id)return finalizarOS(id);render();if(orc&&id)return imprimirOS(id,1);if(imp&&id)imprimirOS(id);
   });
 }
 // ---- Juntar trabalhos do mesmo paciente numa ficha só
@@ -1421,14 +1421,16 @@ function formRodapeOS(){
   $('#frod').onsubmit=e=>{e.preventDefault();const t=e.target.t.value;busy($('#brod'),async()=>{await rpc('salvar_rodape_os',{p_empresa:S.empresa.id,p_texto:t});S.empresa.os_rodape=t.trim()||null;fechar();toast('Texto do extrato salvo')})}}
 const OS_RODAPE='FECHAMENTO DAS NOTAS DE 01 A 30, COM ACERTO ATÉ DIA 10 DO MÊS SUBSEQUENTE.';
 const OS_ARC=[[18,17,16,15,14,13,12,11,21,22,23,24,25,26,27,28],[48,47,46,45,44,43,42,41,31,32,33,34,35,36,37,38]];
-async function imprimirOS(id){
+async function imprimirOS(id,orc){ // orc=1: Orçamento (não finaliza, não mexe no estoque)
   const o=(S._os||[]).find(x=>x.id===id);if(!o)return;let rod=S.empresa.os_rodape;try{const r=(await q(sb.from('empresas').select('os_rodape').eq('id',S.empresa.id)))[0];if(r&&'os_rodape' in r)rod=S.empresa.os_rodape=r.os_rodape}catch(e){}const emp=await empDados();const c=S.clientes.find(x=>x.id===o.cliente_id)||{};
   let v=null;if(o.venda_id){try{v=normVenda((await q(sb.from('vendas').select('*,venda_itens(*)').eq('id',o.venda_id)))[0])}catch(e){}}
   const els=String(o.elementos||'').split(/[^0-9]+/).filter(Boolean).map(Number);
   const dt=x=>x?new Date(String(x).length===10?x+'T12:00':x).toLocaleDateString('pt-BR'):'';
   const sv=(o.servicos||[]).filter(x=>x.produto_id);
-  const its=v&&v.itens&&v.itens.length?v.itens.map(i=>({q:i.qtd,d:i.nome,u:+i.preco,p:0,t:(+i.qtd)*(+i.preco)})):sv.length?sv.map(x=>{const p=P(x.produto_id);return {q:+x.qtd,d:(p&&p.nome)||x.nome,u:+x.preco,p:+x.pct||0,t:osServVal(x)}}):[{q:1,d:o.trabalho||'',u:null,p:null,t:null}];
-  const sub=its.reduce((s,i)=>s+(i.t||0),0),desc=v?+(v.desconto||0):0,tem=!!v||sv.length>0,tot=v?(+v.total||sub-desc):sv.length?sub:null;
+  const cps=orc?(o.componentes||[]).filter(c=>c.cobrar&&c.produto_id).map(c=>{const p=P(c.produto_id),u=c.preco==null?+((p&&p.preco)||0):+c.preco;return {q:+c.qtd,d:(p&&p.nome)||'Produto',u,p:0,t:(+c.qtd)*u}}):[];
+  const its=orc?(()=>{const l=[...sv.map(x=>{const p=P(x.produto_id);return {q:+x.qtd,d:(p&&p.nome)||x.nome,u:+x.preco,p:+x.pct||0,t:osServVal(x)}}),...cps];return l.length?l:[{q:1,d:o.trabalho||'',u:null,p:null,t:null}]})():v&&v.itens&&v.itens.length?v.itens.map(i=>({q:i.qtd,d:i.nome,u:+i.preco,p:0,t:(+i.qtd)*(+i.preco)})):sv.length?sv.map(x=>{const p=P(x.produto_id);return {q:+x.qtd,d:(p&&p.nome)||x.nome,u:+x.preco,p:+x.pct||0,t:osServVal(x)}}):[{q:1,d:o.trabalho||'',u:null,p:null,t:null}];
+  const sub=its.reduce((s,i)=>s+(i.t||0),0),desc=!orc&&v?+(v.desconto||0):0,tem=orc?its.some(i=>i.t!=null):!!v||sv.length>0,tot=orc?(tem?sub:null):v?(+v.total||sub-desc):sv.length?sub:null;
+  const hoje=today(),valid=(()=>{const d=new Date(hoje+'T12:00');d.setDate(d.getDate()+15);return d.toISOString().slice(0,10)})();
   const nd=els.length?els.join(', '):'',ncol=els.length||'';
   let bar='';try{if(window.JsBarcode&&o.numero){const sv=document.createElementNS('http://www.w3.org/2000/svg','svg');JsBarcode(sv,String(o.numero),{format:'CODE128',displayValue:false,margin:0,height:34,width:1.4});bar=sv.outerHTML}}catch(e){}
   const ini=(emp.nome||'').replace(/laborat[oó]rio|de|pr[oó]teses?|eireli|ltda|me/gi,'').trim().split(/\s+/).filter(Boolean).slice(0,2).map(w=>w[0]).join('').toUpperCase()||'LAB';
@@ -1457,20 +1459,20 @@ async function imprimirOS(id){
   .xt-urg{border:1.5px solid #000;font-weight:900;text-align:center;padding:2px;margin-top:4px}</style>
   <div class="xt">
    <div class="xt-h"><div class="xt-logo">${esc(ini)}</div><div class="xt-emp">${esc(emp.nome)}${emp.endereco||emp.telefone?`<div style="font-size:9px;font-weight:600;text-transform:none;margin-top:2px">${[emp.endereco,emp.telefone,emp.documento?'CNPJ '+emp.documento:''].filter(Boolean).map(esc).join(' · ')}</div>`:''}</div>
-    <div class="xt-r"><div class="t">Extrato Individual</div><div class="n">${esc(o.numero)}</div>${bar}
-     <div class="xt-dt">Entrada: ${dt(o.data_entrada)}<br>Prevista: ${dt(o.prevista)}<br>Finalizado: ${v?dt(v.data):''}</div></div></div>
+    <div class="xt-r"><div class="t">${orc?'ORÇAMENTO':'Extrato Individual'}</div><div class="n">${esc(o.numero)}</div>${bar}
+     <div class="xt-dt">${orc?`Emissão: ${dt(hoje)}<br>Válido até: ${dt(valid)}<br>Prazo previsto: ${dt(o.prevista)}`:`Entrada: ${dt(o.data_entrada)}<br>Prevista: ${dt(o.prevista)}<br>Finalizado: ${v?dt(v.data):''}`}</div></div></div>
    ${o.urgente?'<div class="xt-urg">⚡ URGENTE</div>':''}
    <div class="xt-box">Cliente: ${esc(c.nome||'')}${c.telefone?' · '+esc(c.telefone):''}<br>Conveniado: ${esc(o.paciente||'')}${o.sexo?' ('+esc(o.sexo)+')':''}<br>Ficha: ${esc(o.numero)}${o.dentista?' '+esc(o.dentista):''}<br>Endereço: ${esc(c.endereco||'')}</div>
    <table class="xt-tb"><tr><th style="width:38px">Qtd.</th><th style="width:48px">Dentes</th><th style="width:70px">Elem.</th><th>Descrição (Serviços)</th><th class="n" style="width:78px">Unitário</th><th class="n" style="width:38px">%</th><th class="n" style="width:78px">Total</th></tr>
    ${its.map((i,k)=>`<tr><td>${N(i.q)}</td><td>${k?'':ncol}</td><td>${k?'':esc(nd)}</td><td>${esc(i.d)}</td><td class="n">${i.u==null?'':R(i.u)}</td><td class="n">${i.u==null?'':(+i.p||0).toFixed(2).replace('.',',')}</td><td class="n">${i.t==null?'':R(i.t)}</td></tr>`).join('')}</table>
-   <div class="xt-mid"><div></div><div>${tem?`<div class="xt-sub">${desc?'Desconto '+pctDesc(desc,sub):'Subtotal '+R(sub)}</div>`:''}<div class="xt-tot">Total Pedido: ${tot==null?'—':R(tot)}</div><div class="xt-sig">Recebemos o(s) trabalho(s) acima</div></div></div>
+   <div class="xt-mid"><div></div><div>${tem&&!orc?`<div class="xt-sub">${desc?'Desconto '+pctDesc(desc,sub):'Subtotal '+R(sub)}</div>`:''}<div class="xt-tot">${orc?'Total do Orçamento':'Total Pedido'}: ${tot==null?'—':R(tot)}</div><div class="xt-sig">${orc?'De acordo — assinatura do cliente':'Recebemos o(s) trabalho(s) acima'}</div></div></div>
    ${odonto?`<div class="xt-inf"><div><p>Escala: ${esc(o.escala||'')}</p><p>Cor: ${esc(o.cor||'')}</p><p>Antagonista: ${sn(o.antagonista)}</p><p>Cod: ${esc(o.codigo||c.codigo||'')}</p><p>Elemento(s): ${esc(nd||'')}</p></div>
     <div>${arc}<div class="xt-leg">C - Coroa &nbsp;I - Implante &nbsp;L - Laminado &nbsp;O - Onlay-Inlay &nbsp;P - Pôntico &nbsp;A - Ausente</div></div></div>`:''}
    <div class="xt-obs" style="white-space:pre-line">${(()=>{const tr=String(o.trabalho||'').trim(),ob=String(o.obs||'').trim(),p=[];if(tr&&tr!==ob)p.push('TRABALHO A SER EXECUTADO:\n'+esc(tr));if(ob)p.push('OBS:\n'+esc(ob));return p.join('\n')||'OBS:'})()}</div>
-   ${rod?`<div class="xt-rod" style="white-space:pre-line">${esc(rod)}</div>`:''}
+   ${orc?`<div class="xt-rod">ORÇAMENTO VÁLIDO ATÉ ${dt(valid)}. VALORES SUJEITOS A ALTERAÇÃO APÓS ESSA DATA.</div>`:rod?`<div class="xt-rod" style="white-space:pre-line">${esc(rod)}</div>`:''}
   </div>`;
   // A4 em pé, mesmo tamanho e margem do Relatório de Serviço
-  imprimirDoc(`<div style="zoom:1.1;width:640px">${doc}</div>`,'Extrato '+o.numero,'A4','12mm');
+  imprimirDoc(`<div style="zoom:1.1;width:640px">${doc}</div>`,(orc?'Orcamento ':'Extrato ')+o.numero,'A4','12mm');
 }
 async function defFinVer(uid,v){try{await rpc('definir_fin_ver',{p_empresa:S.empresa.id,p_user:uid,p_valor:v});toast(v?'Financeiro somente para visualizar':'Financeiro liberado');render()}catch(e){erro(e);render()}}
 // ---- Manual do sistema (sempre atualizado: arquivos manual/*.html e *.pdf no próprio site)
