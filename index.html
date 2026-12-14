@@ -1343,12 +1343,21 @@ const prodsEst=()=>S.produtos.filter(p=>!servico(p)&&p.ativo!==false);
 function osCompLinha(c={}){
   const d=document.createElement('div');d.className='oscl';d.style.cssText='display:grid;grid-template-columns:1fr 70px 100px 80px 100px 34px;gap:6px;align-items:center;margin-bottom:6px';
   const dis=S._osCompTrava?'disabled':'';const pp=c.produto_id&&P(c.produto_id);const pr=c.preco!=null?c.preco:(pp?+pp.preco||0:'');
-  d.innerHTML=`<select class="ocp" ${dis} onchange="osCompProd(this)"><option value="">Escolha o produto</option>${prodsEst().map(p=>`<option value="${p.id}" data-pr="${+p.preco||0}" ${p.id===c.produto_id?'selected':''}>${esc(p.nome)}${p.descricao?' '+esc(p.descricao):''} (est. ${N(p.estoque)})</option>`).join('')}</select><input class="ocq" type="number" min="1" step="any" value="${c.qtd||1}" ${dis} oninput="osServTot()"><input class="ocu" type="number" min="0" step="0.01" value="${pr===''?'':(+pr).toFixed(2)}" placeholder="0,00" ${dis} oninput="osServTot()"><label style="display:flex;gap:4px;align-items:center;font-size:12.5px"><input type="checkbox" class="occ" style="width:16px;height:16px" ${c.cobrar||(!c.produto_id&&!ehLab())?'checked':''} ${dis} onchange="osServTot()"> Cobrar</label><b class="oct" style="text-align:right;white-space:nowrap">R$ 0,00</b>${S._osCompTrava?'<span></span>':'<button type="button" class="btn sm d" onclick="this.parentNode.remove();osServTot()">×</button>'}`;
+  d.innerHTML=`<div style="display:flex;gap:6px;min-width:0"><input class="ocb" type="search" ${dis} placeholder="🔎 Código ou nome" title="Digite o código ou parte do nome e aperte Enter" autocomplete="off" style="width:150px;flex:none" oninput="osCompBusca(this)" onkeydown="if(event.key==='Enter'){event.preventDefault();osCompBusca(this,1)}"><select class="ocp" ${dis} onchange="osCompProd(this)" style="flex:1;min-width:0"><option value="">Escolha o produto</option>${prodsEst().map(p=>`<option value="${p.id}" data-pr="${+p.preco||0}" data-cod="${esc(normTxt(p.codigo||''))}" data-nm="${esc(normTxt((p.nome||'')+' '+(p.descricao||'')))}" ${p.id===c.produto_id?'selected':''}>${p.codigo?'['+esc(p.codigo)+'] ':''}${esc(p.nome)}${p.descricao?' '+esc(p.descricao):''} (est. ${N(p.estoque)})</option>`).join('')}</select></div><input class="ocq" type="number" min="1" step="any" value="${c.qtd||1}" ${dis} oninput="osServTot()"><input class="ocu" type="number" min="0" step="0.01" value="${pr===''?'':(+pr).toFixed(2)}" placeholder="0,00" ${dis} oninput="osServTot()"><label style="display:flex;gap:4px;align-items:center;font-size:12.5px"><input type="checkbox" class="occ" style="width:16px;height:16px" ${c.cobrar||(!c.produto_id&&!ehLab())?'checked':''} ${dis} onchange="osServTot()"> Cobrar</label><b class="oct" style="text-align:right;white-space:nowrap">R$ 0,00</b>${S._osCompTrava?'<span></span>':'<button type="button" class="btn sm d" onclick="this.parentNode.remove();osServTot()">×</button>'}`;
   $('#oscomp').appendChild(d);
   if(!prodsEst().length&&!c.produto_id)$('#oscomp').insertAdjacentHTML('beforeend','<p style="color:var(--warn);font-size:12.5px">Cadastre os produtos (implante, UCLA, análogo, parafuso…) em Produtos, com categoria que não seja "Serviço", e lance a entrada no estoque.</p>');
   osServTot();
 }
-function osCompProd(sel){const l=sel.parentNode,o=sel.selectedOptions[0];if(o&&o.value)l.querySelector('.ocu').value=(+o.dataset.pr||0).toFixed(2);osServTot()}
+// Busca do componente por código ou nome: filtra a lista e escolhe sozinho quando o código bate ou só sobra um
+function osCompBusca(inp,enter){const sel=inp.parentNode.querySelector('.ocp'),t=normTxt(inp.value),ops=[...sel.options].slice(1);
+  if(!t){ops.forEach(o=>o.hidden=false);return}
+  const vis=[];ops.forEach(o=>{const ok=o.dataset.cod.includes(t)||t.split(/\s+/).every(w=>o.dataset.nm.includes(w)||o.dataset.cod.includes(w));o.hidden=!ok;if(ok)vis.push(o)});
+  const exato=ops.find(o=>o.dataset.cod&&o.dataset.cod===t),pick=exato||(vis.length===1||enter?vis[0]:null);
+  if(pick&&sel.value!==pick.value){sel.value=pick.value;osCompProd(sel)}
+  if(!vis.length)inp.style.borderColor='var(--bad)';else inp.style.borderColor='';
+  if(enter&&pick){const q=inp.closest('.oscl').querySelector('.ocq');if(q){q.focus();q.select()}}
+}
+function osCompProd(sel){const l=sel.closest('.oscl'),o=sel.selectedOptions[0];if(o&&o.value)l.querySelector('.ocu').value=(+o.dataset.pr||0).toFixed(2);osServTot()}
 async function proxNumOS(){try{const E=S.empresa.id;
   const a=await q(sb.from('ordens_servico').select('seq').eq('empresa_id',E).not('seq','is',null).order('seq',{ascending:false}).limit(1));
   return String(((a[0]&&+a[0].seq)||0)+1).padStart(6,'0')+'-1'}catch(e){return ''}}
