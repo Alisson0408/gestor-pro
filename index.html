@@ -1310,7 +1310,7 @@ function formOS(id){
     <div style="grid-column:span 4"><label>Observações</label><textarea name="obs" rows="3" style="width:100%">${esc(o.obs||'')}</textarea></div>
     <div style="grid-column:span 4;display:flex;gap:18px;flex-wrap:wrap">${chk('urgente','⚡ Urgente')}${chk('remoldagem','Remoldagem')}${chk('suspenso','Suspenso')}</div>
   </form>
-  <div class="row" style="margin-top:12px">${id&&dono()?`<button class="btn d" onclick="fechar();confirmar('Excluir a ficha ${esc(o.numero)}?',()=>delOS('${id}'))">Excluir</button>`:''}${id?`<button class="btn" onclick="salvarOS('${id}',true)">🖨️ Salvar e imprimir</button>`:''}${id&&o.venda_id&&dono()?`<button class="btn" onclick="fechar();reabrirOS('${id}')">↩ Reabrir ficha</button>`:''}${id&&!o.venda_id&&osAberta(o)?`<button class="btn" title="Passar os trabalhos desta ficha para outra ficha aberta da mesma clínica" onclick="fechar();juntarOS('${id}')">🔗 Juntar com outra ficha</button>`:''}<span class="sp"></span><button class="btn" onclick="fechar()">Cancelar</button><button class="btn" title="Salva a ficha e gera o orçamento para imprimir ou salvar em PDF (não finaliza a venda)" onclick="salvarOS('${id||''}',false,false,true)">📄 Orçamento</button><button class="btn p" id="bos2" onclick="salvarOS('${id||''}')">Salvar</button>${!o.venda_id&&o.status!=='entregue'&&o.status!=='cancelado'?`<button class="btn ok" style="background:var(--ok);color:#fff;border-color:var(--ok)" onclick="salvarOS('${id||''}',false,true)">✓ Salvar e finalizar venda</button>`:''}</div>`);
+  <div class="row" style="margin-top:12px">${id&&dono()?`<button class="btn d" onclick="fechar();confirmar('Excluir a ficha ${esc(o.numero)}?',()=>delOS('${id}'))">Excluir</button>`:''}${id?`<button class="btn" onclick="salvarOS('${id}',true)">🖨️ Salvar e imprimir</button>`:''}${id&&o.venda_id&&dono()?`<button class="btn" onclick="fechar();reabrirOS('${id}')">↩ Reabrir ficha</button>`:''}${id&&!o.venda_id&&osAberta(o)?`<button class="btn" title="Passar os trabalhos desta ficha para outra ficha aberta da mesma clínica" onclick="fechar();juntarOS('${id}')">🔗 Juntar com outra ficha</button>`:''}${id&&(o.venda_id||o.status==='entregue')?`<button class="btn" title="Cria a próxima ficha deste trabalho (ex.: ${esc(osBase(o.numero))}-2), já com clínica, dentista e paciente" onclick="criarContinuacao('${id}')">➕ Criar continuação</button>`:''}${id&&osTemSeq(o)?`<button class="btn" title="Ver todas as fichas deste trabalho" onclick="verContinuacoes('${id}')">📋 Ver continuações</button>`:''}<span class="sp"></span><button class="btn" onclick="fechar()">Cancelar</button><button class="btn" title="Salva a ficha e gera o orçamento para imprimir ou salvar em PDF (não finaliza a venda)" onclick="salvarOS('${id||''}',false,false,true)">📄 Orçamento</button><button class="btn p" id="bos2" onclick="salvarOS('${id||''}')">Salvar</button>${!o.venda_id&&o.status!=='entregue'&&o.status!=='cancelado'?`<button class="btn ok" style="background:var(--ok);color:#fff;border-color:var(--ok)" onclick="salvarOS('${id||''}',false,true)">✓ Salvar e finalizar venda</button>`:''}</div>`);
   $('#mbox').style.width='min(980px,100%)';{const nf=$('#fos [name=numero]');nf.autocomplete='off';if(!id){nf.placeholder='Gerando número…';proxNumOS().then(n=>{if(n&&!nf.value){nf.value=n;nf.dataset.sug=n;nf.title='Número gerado automaticamente. Não precisa digitar.'}})}}
   S._osCompTrava=!!(o.componentes_baixados&&o.venda_id);(o.componentes||[]).forEach(c=>osCompLinha(c));
   {const f=$('#fos');if(!id){f.prevista.dataset.auto=1;f.data_lab.dataset.auto=1}
@@ -1369,6 +1369,32 @@ function salvarOS(id,imp,fin,orc){
     else{const r=await q(sb.from('ordens_servico').insert({...d,empresa_id:S.empresa.id}).select('*'));if(r[0]){id=r[0].id;(S._os=S._os||[]).push(r[0])}toast('Ficha '+(r[0]&&r[0].numero||'')+' criada')}
     fechar();if(fin&&id)return finalizarOS(id);render();if(orc&&id)return imprimirOS(id,1);if(imp&&id)imprimirOS(id);
   });
+}
+// ---- Continuação de ficha (pedido da Kátia): 012961-1 → 012961-2 → 012961-3…
+const osBase=n=>String(n||'').trim().replace(/-\d+$/,'');
+const osSuf=n=>{const m=/-(\d+)$/.exec(String(n||'').trim());return m?+m[1]:1};
+const osTemSeq=o=>!!osBase(o.numero)&&((S._os||[]).some(x=>x.id!==o.id&&osBase(x.numero)===osBase(o.numero))||osSuf(o.numero)>1);
+async function osSequencia(o){const b=osBase(o.numero);if(!b)return [o];
+  const l=await q(sb.from('ordens_servico').select('*').eq('empresa_id',S.empresa.id).ilike('numero',b+'-%').limit(200));
+  return l.filter(x=>osBase(x.numero)===b).sort((a,c)=>osSuf(a.numero)-osSuf(c.numero))}
+function criarContinuacao(id){const o=(S._os||[]).find(x=>x.id===id);if(!o)return;
+  if(!osBase(o.numero))return toast('Esta ficha não tem número. Informe o número antes de criar a continuação.',1);
+  confirmar(`Deseja criar uma continuação para a ficha ${esc(o.numero)}?`,async()=>{try{
+    const seq=await osSequencia(o),n=Math.max(...seq.map(x=>osSuf(x.numero)),osSuf(o.numero))+1,hj=today(),prev=somaUteis(hj,OS_DIAS_UTEIS);
+    const novo={empresa_id:S.empresa.id,numero:osBase(o.numero)+'-'+n,cliente_id:o.cliente_id||null,codigo:o.codigo||null,dentista:o.dentista||null,paciente:o.paciente||null,sexo:o.sexo||null,tipo:o.tipo||'Pedido',
+      cor:o.cor||null,escala:o.escala||null,pastilhas:o.pastilhas||null,substrato:o.substrato||null,trabalho:o.trabalho||null,elementos:o.elementos||null,
+      data_entrada:hj,prevista:prev,data_lab:somaUteis(prev,-1),status:'recebido',servicos:[],componentes:[]};
+    const r=await q(sb.from('ordens_servico').insert(novo).select('*'));const f=r&&r[0];if(!f)throw new Error('não foi possível criar');
+    (S._os=S._os||[]).push(f);toast('Continuação '+f.numero+' criada ✅');render();formOS(f.id);
+  }catch(e){erro(e)}});
+}
+async function verContinuacoes(id){const o=(S._os||[]).find(x=>x.id===id);if(!o)return;
+  let l;try{l=await osSequencia(o)}catch(e){return erro(e)}
+  l.forEach(x=>{if(!(S._os||[]).some(y=>y.id===x.id))(S._os=S._os||[]).push(x)});
+  modal(`<h3>📋 Sequência da ficha ${esc(osBase(o.numero))}</h3><p style="margin:4px 0 12px;color:var(--muted)">Todas as fichas deste trabalho, da primeira à mais recente.</p>
+  <div class="tw"><table><tr><th>Ficha</th><th>Clínica</th><th>Paciente</th><th>Entrada</th><th>Situação</th><th></th></tr>
+  ${l.map(x=>`<tr ${x.id===id?'style="background:var(--soft,#f1f5ff)"':''}><td><b>${esc(x.numero)}</b></td><td>${esc(nomeCli(x.cliente_id)||'—')}</td><td>${esc(x.paciente||'—')}</td><td>${dataBR(x.data_entrada)}</td><td><span class="tag ${(OS_ST[x.status]||['',''])[1]}">${(OS_ST[x.status]||[x.status||'—'])[0]}</span></td><td>${x.id===id?'<span style="color:var(--muted);font-size:12px">aberta agora</span>':`<button class="btn sm p" onclick="fechar();formOS('${x.id}')">Abrir</button>`}</td></tr>`).join('')}</table></div>
+  <div class="row" style="margin-top:12px"><span class="sp"></span><button class="btn" onclick="fechar();formOS('${id}')">Voltar à ficha</button><button class="btn p" onclick="fechar()">OK</button></div>`);
 }
 // ---- Juntar trabalhos do mesmo paciente numa ficha só
 const _jn=(a,b,sep)=>[...new Set([a,b].flatMap(x=>(x||'').split(sep).map(y=>y.trim())).filter(Boolean))].join(sep);
