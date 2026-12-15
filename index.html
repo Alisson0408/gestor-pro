@@ -858,10 +858,82 @@ VIEWS.estoque=()=>{
   ${l.map(p=>{const s=status(p),rp=repor(p);return `<tr class="${rp?'baixo':''}"><td><b>${esc(p.nome)}</b><div style="color:var(--muted);font-size:12px">${[p.codigo,p.categoria].filter(Boolean).map(esc).join(' · ')}</div></td><td class="num">${rp?`<b style="color:var(--bad)">${N(p.estoque)}</b>`:N(p.estoque)} ${esc(p.unidade)}</td><td class="num">${N(lim(p))}</td>${dono()?`<td class="num">${R(p.custo)}</td><td class="num">${R(Math.max(p.estoque,0)*p.custo)}</td>`:''}<td><span class="tag ${s[1]}">${s[0]}</span></td><td class="num"><button class="btn sm" onclick="kardex('${p.id}')">Movimentos</button></td></tr>`}).join('')||'<tr><td colspan="7" class="empty">Nenhum produto</td></tr>'}</table></div>`;
 };
 // ---- Relatório mensal de estoque: itens e quantidades (inicial, entradas, saídas, final)
+// ---- Ajuste de inventário: a Nádia conta o estoque físico, digita (ou importa a planilha) e o sistema acerta a diferença
+function invCarregar(){if(S._invE===S.empresa.id&&S.inv)return;S._invE=S.empresa.id;try{S.inv=JSON.parse(localStorage.getItem('inv_'+S.empresa.id)||'{}')}catch(e){S.inv={}}}
+function invSalvar(){try{localStorage.setItem('inv_'+S.empresa.id,JSON.stringify(S.inv))}catch(e){}}
+const invNum=v=>{const t=String(v??'').trim().replace(/\s/g,'');if(t==='')return null;const n=+(t.includes(',')?t.replace(/\./g,'').replace(',','.'):t);return isFinite(n)?n:null};
+function invItens(){return S.produtos.filter(p=>!servico(p)).map(p=>{const c=invNum(S.inv[p.id]),sis=+p.estoque||0;return {p,sis,c,dif:c==null?0:Math.round((c-sis)*1000)/1000}})}
+function invResumo(){const l=invItens(),ct=l.filter(x=>x.c!=null),mais=ct.filter(x=>x.dif>0),menos=ct.filter(x=>x.dif<0);
+  return {total:l.length,contados:ct.length,mais:mais.length,menos:menos.length,qMais:mais.reduce((s,x)=>s+x.dif,0),qMenos:menos.reduce((s,x)=>s-x.dif,0),iguais:ct.length-mais.length-menos.length}}
+function invResumoHTML(){const r=invResumo();return `<b>${r.contados}</b> de ${r.total} itens contados · <span style="color:var(--ok)">${r.mais} a mais (+${N(r.qMais)})</span> · <span style="color:var(--bad)">${r.menos} a menos (−${N(r.qMenos)})</span> · ${r.iguais} conferem`}
+function invTela(abas=''){invCarregar();const F=S.invF||(S.invF={b:'',f:'todos'}),b=normTxt(F.b);
+  let l=invItens().sort((a,c)=>a.p.nome.localeCompare(c.p.nome,'pt-BR'));
+  if(b)l=l.filter(x=>normTxt(x.p.nome+' '+(x.p.codigo||'')).includes(b));
+  if(F.f==='contados')l=l.filter(x=>x.c!=null);else if(F.f==='dif')l=l.filter(x=>x.dif!==0);else if(F.f==='falta')l=l.filter(x=>x.c==null);
+  const r=invResumo(),mx=300;
+  return `<div class="row"><div><h1>✏️ Ajustar estoque (inventário)</h1><p class="sub">Digite a quantidade que você <b>contou</b> de cada item. O sistema mostra a diferença e, ao aplicar, lança uma entrada ou saída de <b>Ajuste de inventário</b> só nos itens que mudaram. A contagem fica salva neste computador até você aplicar.</p></div></div>
+  ${abas}<div class="card"><div class="row" style="gap:8px;flex-wrap:wrap">
+    <input type="search" placeholder="🔎 Buscar por nome ou código" value="${esc(F.b)}" style="flex:1;min-width:200px" oninput="S.invF.b=this.value;clearTimeout(S._invT);S._invT=setTimeout(()=>{render().then?.(()=>{const i=document.querySelector('#main input[type=search]');if(i){i.focus();i.setSelectionRange(i.value.length,i.value.length)}})},250)">
+    <select style="width:auto" onchange="S.invF.f=this.value;render()"><option value="todos">Todos os itens</option><option value="falta" ${F.f==='falta'?'selected':''}>Ainda não contados</option><option value="contados" ${F.f==='contados'?'selected':''}>Já contados</option><option value="dif" ${F.f==='dif'?'selected':''}>Só com diferença</option></select>
+    <button class="btn" onclick="invModelo()">📥 Baixar planilha de contagem</button>
+    <button class="btn" onclick="invImportar()">📤 Importar planilha preenchida</button>
+    ${r.contados?`<button class="btn d" onclick="confirmar('Apagar toda a contagem digitada (${r.contados} itens)?',()=>{S.inv={};invSalvar();render()})">Limpar contagem</button>`:''}
+  </div>
+  <div id="invres" style="margin-top:10px;font-size:13.5px">${invResumoHTML()}</div></div>
+  <div class="card tw" style="margin-top:16px"><table><tr><th>Item</th><th>Código</th><th class="num">No sistema</th><th class="num" style="width:130px">Contado</th><th class="num">Diferença</th></tr>
+  ${l.slice(0,mx).map(x=>`<tr><td>${esc(x.p.nome)}</td><td>${esc(x.p.codigo||'')}</td><td class="num">${N(x.sis)} ${esc(x.p.unidade||'')}</td><td class="num"><input inputmode="decimal" style="width:110px;text-align:right" value="${esc(S.inv[x.p.id]??'')}" placeholder="—" data-pid="${x.p.id}" oninput="invDigitar(this)" onkeydown="if(event.key==='Enter'){event.preventDefault();const t=[...document.querySelectorAll('#main input[data-pid]')],i=t.indexOf(this);if(t[i+1]){t[i+1].focus();t[i+1].select()}}"></td><td class="num" id="invd_${x.p.id}">${invDifHTML(x.dif,x.c)}</td></tr>`).join('')||'<tr><td colspan="5" class="empty">Nenhum item aqui</td></tr>'}
+  </table>${l.length>mx?`<p style="color:var(--muted);margin-top:8px">Mostrando ${mx} de ${l.length}. Use a busca, o filtro ou a planilha para os demais.</p>`:''}</div>
+  <div class="row" style="margin-top:16px"><span class="sp"></span><button class="btn p" id="invbtn" ${r.mais+r.menos?'':'disabled'} onclick="invAplicar()">✅ Aplicar ajuste (${r.mais+r.menos} itens)</button></div>`;
+}
+const invDifHTML=(d,c)=>c==null?'<span style="color:var(--muted)">—</span>':d>0?`<b style="color:var(--ok)">+${N(d)}</b>`:d<0?`<b style="color:var(--bad)">−${N(-d)}</b>`:'<span style="color:var(--muted)">confere</span>';
+function invDigitar(i){const id=i.dataset.pid,p=P(id);if(i.value.trim()==='')delete S.inv[id];else S.inv[id]=i.value;invSalvar();
+  const c=invNum(S.inv[id]),d=c==null?0:Math.round((c-(+p.estoque||0))*1000)/1000,e=$('#invd_'+id);if(e)e.innerHTML=invDifHTML(d,c);
+  i.style.borderColor=S.inv[id]!=null&&c==null?'var(--bad)':'';const r=$('#invres');if(r)r.innerHTML=invResumoHTML();const bt=$('#invbtn');if(bt){const q=invResumo(),n=q.mais+q.menos;bt.disabled=!n;bt.textContent=`✅ Aplicar ajuste (${n} itens)`}}
+function invModelo(){invCarregar();const l=S.produtos.filter(p=>!servico(p)).sort((a,b)=>a.nome.localeCompare(b.nome,'pt-BR'));
+  const aba={nome:'Contagem',larg:[16,52,8,13,13,40],linhas:[['Código','Item','Un.','No sistema','Contado','ID (não alterar)'].map(v=>({v,s:'cab'})),
+    ...l.map(p=>[p.codigo||'',p.nome,p.unidade||'',{v:+p.estoque||0,s:'n'},invNum(S.inv[p.id])==null?'':{v:invNum(S.inv[p.id]),s:'n'},p.id])]};
+  baixarArquivo(xlsxBlob([aba]),nomeArq('Contagem de estoque '+today()+' '+S.empresa.nome)+'.xlsx');
+  toast('Planilha baixada. Preencha a coluna "Contado", salve e use "Importar planilha preenchida".')}
+// Lê .xlsx (zip) sem biblioteca: usa o descompactador do próprio navegador
+async function lerXlsx(buf){const u=new Uint8Array(buf),dv=new DataView(buf),td=new TextDecoder();
+  let e=-1;for(let i=u.length-22;i>=Math.max(0,u.length-70000);i--)if(dv.getUint32(i,true)===0x06054b50){e=i;break}if(e<0)throw new Error('Arquivo não é uma planilha .xlsx válida');
+  const n=dv.getUint16(e+10,true);let o=dv.getUint32(e+16,true);const F={};
+  for(let k=0;k<n;k++){const m=dv.getUint16(o+10,true),cs=dv.getUint32(o+20,true),nl=dv.getUint16(o+28,true),xl=dv.getUint16(o+30,true),cl=dv.getUint16(o+32,true),lo=dv.getUint32(o+42,true);F[td.decode(u.subarray(o+46,o+46+nl))]={m,cs,lo};o+=46+nl+xl+cl}
+  const ler=async nm=>{const f=F[nm];if(!f)return null;const ln=dv.getUint16(f.lo+26,true),lx=dv.getUint16(f.lo+28,true),d=u.subarray(f.lo+30+ln+lx,f.lo+30+ln+lx+f.cs);
+    if(f.m===0)return td.decode(d);return await new Response(new Blob([d]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).text()};
+  const xp=t=>new DOMParser().parseFromString(t,'application/xml');
+  const ssT=await ler('xl/sharedStrings.xml'),ss=ssT?[...xp(ssT).getElementsByTagName('si')].map(si=>[...si.getElementsByTagName('t')].map(t=>t.textContent).join('')):[];
+  const sh=Object.keys(F).filter(k=>/^xl\/worksheets\/sheet\d+\.xml$/.test(k)).sort((a,b)=>parseInt(a.match(/\d+/))-parseInt(b.match(/\d+/)))[0];if(!sh)throw new Error('Planilha sem abas');
+  const col=r=>{let c=0;for(const ch of r.replace(/\d+/g,''))c=c*26+ch.charCodeAt(0)-64;return c-1};
+  return [...xp(await ler(sh)).getElementsByTagName('row')].map(row=>{const a=[];[...row.getElementsByTagName('c')].forEach(c=>{const t=c.getAttribute('t'),v=c.getElementsByTagName('v')[0];
+    a[col(c.getAttribute('r')||'A')]=t==='s'?ss[+(v&&v.textContent)]:t==='inlineStr'?[...c.getElementsByTagName('t')].map(x=>x.textContent).join(''):v?v.textContent:''});return a})}
+function invImportar(){const i=document.createElement('input');i.type='file';i.accept='.xlsx,.csv,text/csv';i.onchange=async()=>{const f=i.files[0];if(!f)return;try{
+    let rows;if(/\.csv$/i.test(f.name)){const t=await f.text(),sep=(t.split('\n')[0].match(/;/g)||[]).length>=(t.split('\n')[0].match(/,/g)||[]).length?';':',';rows=t.split(/\r?\n/).filter(x=>x.trim()).map(x=>x.split(sep).map(c=>c.replace(/^"|"$/g,'').trim()))}
+    else rows=await lerXlsx(await f.arrayBuffer());
+    const h=(rows[0]||[]).map(x=>normTxt(x||'')),ci=h.findIndex(x=>/^cont/i.test(x)),cc=h.findIndex(x=>/^cod/i.test(x)),cid=h.findIndex(x=>/^id\b/i.test(x)),cn=h.findIndex(x=>/^(item|produto|nome|descri)/i.test(x));
+    if(ci<0)return toast('Não achei a coluna "Contado" na planilha.',1);
+    const ps=S.produtos.filter(p=>!servico(p)),byId={},byCod={},byNome={};ps.forEach(p=>{byId[p.id]=p;if(p.codigo)byCod[normTxt(p.codigo)]=p;byNome[normTxt(p.nome)]=p});
+    let ok=0,nao=0,vaz=0;invCarregar();
+    rows.slice(1).forEach(r=>{const v=r[ci];if(v==null||String(v).trim()===''){vaz++;return}if(invNum(v)==null){nao++;return}
+      const p=(cid>=0&&byId[String(r[cid]||'').trim()])||(cc>=0&&r[cc]&&byCod[normTxt(r[cc])])||(cn>=0&&r[cn]&&byNome[normTxt(r[cn])]);if(!p){nao++;return}S.inv[p.id]=String(invNum(v));ok++});
+    invSalvar();S.invF={b:'',f:'dif'};render();toast(`✅ ${ok} itens importados${nao?` · ${nao} linhas não reconhecidas`:''}${vaz?` · ${vaz} sem contagem`:''}`,nao?1:0);
+  }catch(e){toast('Não consegui ler a planilha: '+e.message,1)}};i.click()}
+function invAplicar(){const l=invItens().filter(x=>x.c!=null&&x.dif!==0),r=invResumo();if(!l.length)return;
+  modal(`<h3>✅ Aplicar ajuste de inventário</h3><p style="margin:8px 0;line-height:1.6">Serão lançados <b>${l.length}</b> ajustes:<br>• <b style="color:var(--ok)">${r.mais}</b> item(ns) com entrada (+${N(r.qMais)} un.)<br>• <b style="color:var(--bad)">${r.menos}</b> item(ns) com saída (−${N(r.qMenos)} un.)<br>O estoque desses itens passa a ficar igual ao que você contou. Os que conferem (${r.iguais}) e os não contados não mudam.</p>
+  <div id="invprog" style="margin:10px 0;font-weight:600"></div><div class="row"><span class="sp"></span><button class="btn" id="invcanc" onclick="fechar()">Cancelar</button><button class="btn p" id="invok" onclick="invExecutar()">Aplicar agora</button></div>`)}
+async function invExecutar(){const l=invItens().filter(x=>x.c!=null&&x.dif!==0),dt=new Date().toLocaleDateString('pt-BR'),fal=[];$('#invok').disabled=true;$('#invcanc').disabled=true;
+  for(let k=0;k<l.length;k++){const x=l[k];$('#invprog').textContent=`Lançando ${k+1} de ${l.length}… ${x.p.nome}`;
+    try{if(x.dif>0)await rpc('registrar_entrada',{p_produto:x.p.id,p_qtd:x.dif,p_custo:null,p_obs:'Ajuste de inventário · contagem de '+dt,p_fornecedor:null,p_pagamento:'nenhum',p_conta:null,p_vencimento:null});
+      else await rpc('registrar_saida',{p_produto:x.p.id,p_qtd:-x.dif,p_motivo:'Ajuste de inventário',p_obs:'Contagem de '+dt});delete S.inv[x.p.id]}catch(e){fal.push(x.p.nome)}}
+  invItens().filter(x=>x.c!=null&&x.dif===0).forEach(x=>delete S.inv[x.p.id]);
+  invSalvar();fechar();await recarregar();render();
+  if(fal.length)modal(`<h3>⚠️ Alguns itens não foram ajustados</h3><p>${fal.length} item(ns) deram erro e continuam na contagem para tentar de novo:</p><p style="font-size:13px">${fal.slice(0,30).map(esc).join('<br>')}${fal.length>30?'<br>…':''}</p><div class="row"><span class="sp"></span><button class="btn p" onclick="fechar()">OK</button></div>`);
+  else toast(`✅ Estoque ajustado: ${l.length} itens atualizados`)}
 async function movsDesde(E,de){const out=[];for(let i=0;;i+=1000){const l=await q(sb.from('movimentos').select('produto_id,tipo,qtd,data').eq('empresa_id',E).gte('data',iniDia(de)).order('data').range(i,i+999));out.push(...l);if(l.length<1000)break}return out}
 VIEWS.estoquemes=async()=>{
   if(!S.em)S.em={mes:today().slice(0,7),so:false,modo:'bal',zero:false,val:false};
-  const abas=`<div class="row" style="gap:8px;margin-bottom:12px"><button class="btn ${S.em.modo!=='mes'?'p':''}" onclick="S.em.modo='bal';render()">📦 Balanço (tudo o que tenho hoje)</button><button class="btn ${S.em.modo==='mes'?'p':''}" onclick="S.em.modo='mes';render()">📅 Movimento do mês</button></div>`;
+  const abas=`<div class="row" style="gap:8px;margin-bottom:12px"><button class="btn ${S.em.modo!=='mes'&&S.em.modo!=='inv'?'p':''}" onclick="S.em.modo='bal';render()">📦 Balanço (tudo o que tenho hoje)</button><button class="btn ${S.em.modo==='mes'?'p':''}" onclick="S.em.modo='mes';render()">📅 Movimento do mês</button>${dono()?`<button class="btn ${S.em.modo==='inv'?'p':''}" onclick="S.em.modo='inv';render()">✏️ Ajustar estoque (inventário)</button>`:''}</div>`;
+  if(S.em.modo==='inv'&&dono())return invTela(abas);
   if(S.em.modo!=='mes'){
     const vv=S.em.val&&dono(),dtH=new Date().toLocaleDateString('pt-BR');
     const todos=S.produtos.filter(p=>!servico(p)),ls=todos.filter(p=>S.em.zero||(+p.estoque||0)!==0).sort((a,b)=>a.nome.localeCompare(b.nome,'pt-BR'));
