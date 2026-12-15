@@ -129,7 +129,7 @@ input:focus,select:focus{border-color:var(--brand)}
 .rs-t{width:100%;border-collapse:collapse;font-size:11.5px}.rs-t th{background:#1d2433;color:#fff;text-align:left;padding:5px 6px;font-weight:600}.rs-t td{padding:5px 6px;border-bottom:1px solid #dde3ef;color:#1d2433;background:#fff}.rs-t .n,.rs-t .nw{text-align:right;white-space:nowrap}.rs-t .nw{text-align:left}
 .rs-tot{margin:10px 0 0 auto;max-width:330px}.rs-tot div{display:flex;justify-content:space-between;gap:10px;padding:2px 0}.rs-dif{border-top:1px solid #1d2433;margin-top:4px;padding-top:4px!important;font-size:13px}
 .rs-rod{margin-top:16px;font-size:10px;color:#8d99bd;text-align:center}
-@media print{html,body{background:#fff!important;color-scheme:light!important}body>*:not(#printArea){display:none!important}#printArea{display:block}#printArea .etq{box-shadow:none;border-radius:0}body{background:#fff}}
+@media print{html,body{background:#fff!important;color-scheme:light!important}body>*:not(#printArea){display:none!important}#printArea{display:block}#printArea .etq{box-shadow:none;border-radius:0}#printArea .rs-t tr{break-inside:avoid;page-break-inside:avoid}#printArea .rs-t thead{display:table-header-group}body{background:#fff}}
 .contas{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:14px}
 .cb{position:relative;overflow:hidden}
 .cb .bk{font-size:12px;color:var(--muted);font-weight:700;text-transform:uppercase;letter-spacing:.05em}
@@ -262,10 +262,12 @@ function seletorEmpresa(){
   if(l.length<2&&!podeCriar)return '';
   return `<select id="empsel" title="Trocar de empresa" style="margin:0 0 16px;padding:8px 10px;font-size:13px;font-weight:600" onchange="if(this.value==='__nova'){novaEmpresa()}else{trocarEmpresa(this.value)}">${l.map(x=>`<option value="${x.id}" ${S.empresa&&x.id===S.empresa.id?'selected':''}>🏢 ${esc(x.nome)}${ativa(x)?'':' (bloqueada)'}</option>`).join('')}${podeCriar?'<option value="__nova">＋ Nova empresa…</option>':''}</select>`;
 }
+// Busca TODAS as linhas (o banco devolve no máximo 1.000 por consulta): pagina de 1.000 em 1.000
+async function qTodos(mk){const out=[];for(let i=0;i<200000;i+=1000){const l=await q(mk().range(i,i+999));out.push(...l);if(l.length<1000)break}return out}
 async function recarregar(){
   const desde=new Date(Date.now()-62*864e5).toISOString();
   const [prods,vendas]=await Promise.all([
-    q(sb.from('produtos').select('*').eq('empresa_id',S.empresa.id).eq('ativo',true).order('nome')),
+    qTodos(()=>sb.from('produtos').select('*').eq('empresa_id',S.empresa.id).eq('ativo',true).order('nome').order('id')),
     q(sb.from('vendas').select('*,venda_itens(*)').eq('empresa_id',S.empresa.id).gte('data',desde).order('data',{ascending:false}))
   ]);
   S.produtos=prods.map(p=>({...p,custo:+p.custo,preco:+p.preco,estoque:+p.estoque,minimo:+p.minimo}));
@@ -862,18 +864,19 @@ VIEWS.estoquemes=async()=>{
   const abas=`<div class="row" style="gap:8px;margin-bottom:12px"><button class="btn ${S.em.modo!=='mes'?'p':''}" onclick="S.em.modo='bal';render()">📦 Balanço (tudo o que tenho hoje)</button><button class="btn ${S.em.modo==='mes'?'p':''}" onclick="S.em.modo='mes';render()">📅 Movimento do mês</button></div>`;
   if(S.em.modo!=='mes'){
     const vv=S.em.val&&dono(),dtH=new Date().toLocaleDateString('pt-BR');
-    const ls=S.produtos.filter(p=>!servico(p)&&(S.em.zero||(+p.estoque||0)>0)).sort((a,b)=>a.nome.localeCompare(b.nome,'pt-BR'));
+    const todos=S.produtos.filter(p=>!servico(p)),ls=todos.filter(p=>S.em.zero||(+p.estoque||0)!==0).sort((a,b)=>a.nome.localeCompare(b.nome,'pt-BR'));
     const tq=ls.reduce((s,p)=>s+(+p.estoque||0),0),tv=ls.reduce((s,p)=>s+Math.max(+p.estoque||0,0)*(+p.custo||0),0);
     const doc=`<div class="rsdoc">
       <div class="rs-h"><div><div class="rs-emp">${esc(S.empresa.nome)}</div></div><div class="rs-tit">Balanço de Estoque<div class="rs-sub">Posição em ${dtH}</div></div></div>
       <table class="rs-t"><thead><tr><th>Item</th><th>Código</th><th class="n">Quantidade</th><th>Un.</th>${vv?'<th class="n">Custo unit.</th><th class="n">Valor total</th>':''}</tr></thead><tbody>
       ${ls.map(p=>`<tr><td>${esc(p.nome)}</td><td>${esc(p.codigo||'')}</td><td class="n"><b>${(+p.estoque||0)<0?`<span style="color:#c00">${N(p.estoque)}</span>`:N(p.estoque)}</b></td><td>${esc(p.unidade||'')}</td>${vv?`<td class="n">${R(p.custo)}</td><td class="n">${R(Math.max(+p.estoque||0,0)*(+p.custo||0))}</td>`:''}</tr>`).join('')||`<tr><td colspan="${vv?6:4}" style="text-align:center;padding:12px">Nenhum item em estoque</td></tr>`}
       <tr><td colspan="2"><b>Total: ${ls.length} itens</b></td><td class="n"><b>${N(tq)}</b></td><td></td>${vv?`<td></td><td class="n"><b>${R(tv)}</b></td>`:''}</tr></tbody></table>
-      <div class="rs-rod">* Quantidades atuais registradas no sistema · Emitido em ${dtH}</div></div>`;
+      <div class="rs-rod">* Quantidades atuais registradas no sistema · ${S.em.zero?'todos os itens cadastrados':`itens com estoque diferente de zero (${todos.length-ls.length} zerados não listados)`} · Emitido em ${dtH}</div></div>`;
     S._emDoc={doc,titulo:'Balanco de estoque '+today()+' - '+S.empresa.nome};
     return `<div class="row"><div><h1>📋 Balanço de estoque</h1><p class="sub">Relatório geral de tudo o que você tem em estoque hoje: itens e quantidades. Pronto para imprimir ou salvar em PDF.</p></div><span class="sp"></span><button class="btn p" onclick="imprimirDoc(S._emDoc.doc,S._emDoc.titulo)">🖨️ Imprimir / PDF</button></div>
     ${abas}<div class="card"><div class="f">
-      <div><label>Mostrar</label><select onchange="S.em.zero=this.value==='1';render()"><option value="0">Só itens com estoque</option><option value="1" ${S.em.zero?'selected':''}>Todos os itens (inclusive zerados)</option></select></div>
+      <div><label>Mostrar</label><select onchange="S.em.zero=this.value==='1';render()"><option value="0">Só itens com estoque (inclui negativos)</option><option value="1" ${S.em.zero?'selected':''}>Todos os itens (inclusive zerados)</option></select></div>
+      <div style="align-self:end;font-size:13px;color:var(--muted)">Mostrando <b style="color:var(--text)">${ls.length}</b> de <b style="color:var(--text)">${todos.length}</b> itens cadastrados${todos.length-ls.length?` · ${todos.length-ls.length} com estoque zerado`:''}</div>
       ${dono()?`<div><label>Valores</label><select onchange="S.em.val=this.value==='1';render()"><option value="0">Só quantidades</option><option value="1" ${S.em.val?'selected':''}>Quantidades e valores (custo)</option></select></div>`:''}
     </div></div>
     <div class="card" style="margin-top:16px;background:#fff;overflow:auto">${doc}</div>`;
