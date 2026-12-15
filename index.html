@@ -870,7 +870,7 @@ function invTela(abas=''){invCarregar();const F=S.invF||(S.invF={b:'',f:'todos'}
   let l=invItens().sort((a,c)=>a.p.nome.localeCompare(c.p.nome,'pt-BR'));
   if(b)l=l.filter(x=>normTxt(x.p.nome+' '+(x.p.codigo||'')).includes(b));
   if(F.f==='contados')l=l.filter(x=>x.c!=null);else if(F.f==='dif')l=l.filter(x=>x.dif!==0);else if(F.f==='falta')l=l.filter(x=>x.c==null);
-  const r=invResumo(),mx=300;
+  const r=invResumo(); // mostra TODOS os itens: com limite, os últimos da lista ficavam escondidos na contagem
   return `<div class="row"><div><h1>✏️ Ajustar estoque (inventário)</h1><p class="sub">Digite a quantidade que você <b>contou</b> de cada item. O sistema mostra a diferença e, ao aplicar, lança uma entrada ou saída de <b>Ajuste de inventário</b> só nos itens que mudaram. A contagem fica salva neste computador até você aplicar.</p></div></div>
   ${abas}<div class="card"><div class="row" style="gap:8px;flex-wrap:wrap">
     <input type="search" placeholder="🔎 Buscar por nome ou código" value="${esc(F.b)}" style="flex:1;min-width:200px" oninput="S.invF.b=this.value;clearTimeout(S._invT);S._invT=setTimeout(()=>{render().then?.(()=>{const i=document.querySelector('#main input[type=search]');if(i){i.focus();i.setSelectionRange(i.value.length,i.value.length)}})},250)">
@@ -881,8 +881,8 @@ function invTela(abas=''){invCarregar();const F=S.invF||(S.invF={b:'',f:'todos'}
   </div>
   <div id="invres" style="margin-top:10px;font-size:13.5px">${invResumoHTML()}</div></div>
   <div class="card tw" style="margin-top:16px"><table><tr><th>Item</th><th>Código</th><th class="num">No sistema</th><th class="num" style="width:130px">Contado</th><th class="num">Diferença</th></tr>
-  ${l.slice(0,mx).map(x=>`<tr><td>${esc(x.p.nome)}</td><td>${esc(x.p.codigo||'')}</td><td class="num" ${x.sis<0?'style="color:var(--bad);font-weight:700" title="Estoque negativo: saiu mais do que entrou"':''}>${N(x.sis)} ${esc(x.p.unidade||'')}</td><td class="num"><input inputmode="decimal" style="width:110px;text-align:right" value="${esc(S.inv[x.p.id]??'')}" placeholder="—" data-pid="${x.p.id}" oninput="invDigitar(this)" onkeydown="if(event.key==='Enter'){event.preventDefault();const t=[...document.querySelectorAll('#main input[data-pid]')],i=t.indexOf(this);if(t[i+1]){t[i+1].focus();t[i+1].select()}}"></td><td class="num" id="invd_${x.p.id}">${invDifHTML(x.dif,x.c,x.sis)}</td></tr>`).join('')||'<tr><td colspan="5" class="empty">Nenhum item aqui</td></tr>'}
-  </table>${l.length>mx?`<p style="color:var(--muted);margin-top:8px">Mostrando ${mx} de ${l.length}. Use a busca, o filtro ou a planilha para os demais.</p>`:''}</div>
+  ${l.map(x=>`<tr><td>${esc(x.p.nome)}</td><td>${esc(x.p.codigo||'')}</td><td class="num" ${x.sis<0?'style="color:var(--bad);font-weight:700" title="Estoque negativo: saiu mais do que entrou"':''}>${N(x.sis)} ${esc(x.p.unidade||'')}</td><td class="num"><input inputmode="decimal" style="width:110px;text-align:right" value="${esc(S.inv[x.p.id]??'')}" placeholder="—" data-pid="${x.p.id}" oninput="invDigitar(this)" onkeydown="if(event.key==='Enter'){event.preventDefault();const t=[...document.querySelectorAll('#main input[data-pid]')],i=t.indexOf(this);if(t[i+1]){t[i+1].focus();t[i+1].select()}}"></td><td class="num" id="invd_${x.p.id}">${invDifHTML(x.dif,x.c,x.sis)}</td></tr>`).join('')||'<tr><td colspan="5" class="empty">Nenhum item aqui</td></tr>'}
+  </table></div>
   <div class="row" style="margin-top:16px"><span class="sp"></span><button class="btn p" id="invbtn" ${r.mais+r.menos?'':'disabled'} onclick="invAplicar()">✅ Aplicar ajuste (${r.mais+r.menos} itens)</button></div>`;
 }
 const invDifHTML=(d,c,sis)=>{if(c==null)return '<span style="color:var(--muted)">—</span>';if(!d)return '<span style="color:var(--muted)">confere</span>';
